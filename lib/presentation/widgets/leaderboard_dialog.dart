@@ -65,7 +65,7 @@ class LeaderboardDialog extends StatelessWidget {// A dialog widget that display
                   child: ListView.separated(
                     shrinkWrap: true,
                     itemCount: records.length,
-                    separatorBuilder: (_, __) => const Divider(height: 10, color: Color(0xFFEFEBE9)),
+                    separatorBuilder: (_, _) => const Divider(height: 10, color: Color(0xFFEFEBE9)),
                     itemBuilder: (ctx, index) {
                       final item = records[index];
                       final secondsLeft = item['secondsLeft'] as int;
