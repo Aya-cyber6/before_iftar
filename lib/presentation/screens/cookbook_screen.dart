@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../data/models/recipe_model.dart';
 import '../../logic/game_controller.dart';
-import '../../data/local/database_helper.dart'; 
+import '../../data/local/database_helper.dart';
 
 class CookbookScreen extends ConsumerStatefulWidget {
   const CookbookScreen({super.key});
@@ -23,23 +24,27 @@ class _CookbookScreenState extends ConsumerState<CookbookScreen> {
     _loadRecipesFromDB();
   }
 
-Future<void> _loadRecipesFromDB() async {
-  print('--> [COOKBOOK] Requesting recipes from DatabaseHelper...');
-  final data = await DatabaseHelper.instance.getAllRecipes();
-  
-  setState(() {
-    _recipes = data; // Directly from SQLite, NO fallback!
-    _isLoading = false;
-  });
-  print('--> [COOKBOOK] State updated with ${_recipes.length} recipes from SQLite.');
-}
+  Future<void> _loadRecipesFromDB() async {
+    print('--> [COOKBOOK] Requesting recipes from DatabaseHelper...');
+    final data = await DatabaseHelper.instance.getAllRecipes();
+
+    setState(() {
+      _recipes = data; // Directly from SQLite, NO fallback!
+      _isLoading = false;
+    });
+    print(
+      '--> [COOKBOOK] State updated with ${_recipes.length} recipes from SQLite.',
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     if (_isLoading) {
       return const Scaffold(
         backgroundColor: Color(0xFF3E2723),
-        body: Center(child: CircularProgressIndicator(color: Color(0xFFFFD54F))),
+        body: Center(
+          child: CircularProgressIndicator(color: Color(0xFFFFD54F)),
+        ),
       );
     }
 
@@ -52,7 +57,11 @@ Future<void> _loadRecipesFromDB() async {
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: const [
-                Icon(Icons.menu_book_rounded, color: Color(0xFFFFD54F), size: 28),
+                Icon(
+                  Icons.menu_book_rounded,
+                  color: Color(0xFFFFD54F),
+                  size: 28,
+                ),
                 SizedBox(width: 10),
                 Text(
                   'BABAANNENİN YEMEK KİTABI',
@@ -89,11 +98,16 @@ Future<void> _loadRecipesFromDB() async {
               children: List.generate(
                 _recipes.length,
                 (i) => Container(
-                  margin: const EdgeInsets.symmetric(horizontal: 4, vertical: 16),
+                  margin: const EdgeInsets.symmetric(
+                    horizontal: 4,
+                    vertical: 16,
+                  ),
                   width: _currentPage == i ? 18 : 8,
                   height: 8,
                   decoration: BoxDecoration(
-                    color: _currentPage == i ? const Color(0xFFFFD54F) : Colors.white24,
+                    color: _currentPage == i
+                        ? const Color(0xFFFFD54F)
+                        : Colors.white24,
                     borderRadius: BorderRadius.circular(4),
                   ),
                 ),
@@ -104,7 +118,7 @@ Future<void> _loadRecipesFromDB() async {
       ),
     );
   }
-  
+
   // Keep the existing _buildBookPage method below...
   Widget _buildBookPage(Recipe recipe, int index) {
     return Container(
@@ -132,7 +146,9 @@ Future<void> _loadRecipesFromDB() async {
             width: 24,
             child: Container(
               decoration: const BoxDecoration(
-                borderRadius: BorderRadius.horizontal(left: Radius.circular(14)),
+                borderRadius: BorderRadius.horizontal(
+                  left: Radius.circular(14),
+                ),
                 gradient: LinearGradient(
                   colors: [Colors.black26, Colors.transparent],
                 ),
@@ -146,108 +162,131 @@ Future<void> _loadRecipesFromDB() async {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                // Dish Illustration Placeholder / Art
-                Container(
-                  width: 130,
-                  height: 130,
-                  decoration: BoxDecoration(
-                    color: Colors.orange.shade50,
-                    shape: BoxShape.circle,
-                    border: Border.all(color: Colors.deepOrange.shade300, width: 3),
-                  ),
-                  child: Center(
-                    child: Icon(
-                      index == 0
-                          ? Icons.eco_rounded
-                          : (index == 1 ? Icons.soup_kitchen_rounded : Icons.restaurant_rounded),
-                      size: 64,
-                      color: Colors.deepOrange,
+                Expanded(
+                  child: SingleChildScrollView(
+                    child: Column(
+                      children: [
+                        Container(
+                          width: 130,
+                          height: 130,
+                          decoration: BoxDecoration(
+                            color: Colors.orange.shade50,
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: Colors.deepOrange.shade300,
+                              width: 3,
+                            ),
+                          ),
+                          child: Center(
+                            child: Icon(
+                              index == 0
+                                  ? Icons.eco_rounded
+                                  : (index == 1
+                                        ? Icons.soup_kitchen_rounded
+                                        : Icons.restaurant_rounded),
+                              size: 64,
+                              color: Colors.deepOrange,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        Text(
+                          recipe.name,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontFamily: 'serif',
+                            fontSize: 22,
+                            fontWeight: FontWeight.bold,
+                            color: Color(0xFF4E342E),
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.brown.shade100,
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            'Zorluk: ${recipe.difficulty} • Süre: 3 Dakika',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.brown.shade800,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          recipe.description,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontSize: 13,
+                            color: Colors.black87,
+                            height: 1.4,
+                            fontStyle: FontStyle.italic,
+                          ),
+                        ),
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            'Gerekli Malzemeler (${recipe.requiredIngredients.length} adet):',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 12,
+                              color: Colors.brown,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 6,
+                          children: recipe.requiredIngredients
+                              .map(
+                                (ing) => Chip(
+                                  visualDensity: VisualDensity.compact,
+                                  label: Text(
+                                    ing.toUpperCase(),
+                                    style: const TextStyle(fontSize: 10),
+                                  ),
+                                  backgroundColor: Colors.white,
+                                ),
+                              )
+                              .toList(),
+                        ),
+                      ],
                     ),
                   ),
                 ),
-                const SizedBox(height: 16),
-
-                // Dish Name
-                Text(
-                  recipe.name,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontFamily: 'serif',
-                    fontSize: 22,
-                    fontWeight: FontWeight.bold,
-                    color: Color(0xFF4E342E),
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: Colors.brown.shade100,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Text(
-                    'Zorluk: ${recipe.difficulty} • Süre: 3 Dakika',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.brown.shade800),
-                  ),
-                ),
-                const SizedBox(height: 12),
-
-                // Description
-                Text(
-                  recipe.description,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontSize: 13,
-                    color: Colors.black87,
-                    height: 1.4,
-                    fontStyle: FontStyle.italic,
-                  ),
-                ),
-                const Spacer(),
-
-                // Ingredients preview
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    'Gerekli Malzemeler (${recipe.requiredIngredients.length} adet):',
-                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Colors.brown),
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 6,
-                  children: recipe.requiredIngredients
-                      .map((ing) => Chip(
-                            visualDensity: VisualDensity.compact,
-                            label: Text(ing.toUpperCase(), style: const TextStyle(fontSize: 10)),
-                            backgroundColor: Colors.white,
-                          ))
-                      .toList(),
-                ),
-                const Spacer(),
-
-                // Action Button: Select This Recipe
                 SizedBox(
                   width: double.infinity,
                   height: 50,
                   child: ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
+                    style: ElevatedButton.styleFrom(
                       backgroundColor: Colors.deepOrange,
                       foregroundColor: Colors.white,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
                       elevation: 4,
                     ),
                     onPressed: () {
                       // 1. Set the chosen recipe in state
                       ref.read(gameProvider.notifier).selectRecipe(recipe.id);
-                      
+
                       // 2. Pop back to the KitchenScreen
                       Navigator.of(context).pop();
                     },
                     icon: const Icon(Icons.check_circle_outline),
                     label: const Text(
                       'BU MENÜYÜ PİŞİR',
-                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 16,
+                      ),
                     ),
                   ),
                 ),

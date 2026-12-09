@@ -1,8 +1,10 @@
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sensors_plus/sensors_plus.dart';
+
 import '../../logic/game_controller.dart';
 import '../widgets/timer_bar.dart';
 import '../../data/local/database_helper.dart';
@@ -62,11 +64,12 @@ class _StoveScreenState extends ConsumerState<StoveScreen> {
           _sensorSubscription?.cancel();
           HapticFeedback.heavyImpact();
 
-                  // Save record to SQLite
-          final currentRecipe = ref.read(gameProvider).selectedRecipeId ?? 'dolma';
+          // Save record to SQLite
+          final currentRecipe =
+              ref.read(gameProvider).selectedRecipeId ?? 'dolma';
           final timeLeft = ref.read(gameProvider).secondsRemaining;
           DatabaseHelper.instance.saveGameRecord(currentRecipe, timeLeft);
-          
+
           ref.read(gameProvider.notifier).completeCooking();
           _showVictoryDialog();
         }
@@ -80,7 +83,9 @@ class _StoveScreenState extends ConsumerState<StoveScreen> {
       barrierDismissible: false,
       builder: (ctx) {
         return AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+          ),
           backgroundColor: Colors.amber.shade50,
           title: Row(
             children: const [
@@ -88,7 +93,10 @@ class _StoveScreenState extends ConsumerState<StoveScreen> {
               SizedBox(width: 8),
               Text(
                 'EZAN OKUNDU!',
-                style: TextStyle(fontWeight: FontWeight.w900, color: Colors.deepOrange),
+                style: TextStyle(
+                  fontWeight: FontWeight.w900,
+                  color: Colors.deepOrange,
+                ),
               ),
             ],
           ),
@@ -106,14 +114,19 @@ class _StoveScreenState extends ConsumerState<StoveScreen> {
               style: ElevatedButton.styleFrom(
                 backgroundColor: Colors.deepOrange,
                 foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
               ),
               onPressed: () {
                 Navigator.of(ctx).pop();
                 ref.read(gameProvider.notifier).resetGame();
                 Navigator.of(context).popUntil((route) => route.isFirst);
               },
-              child: const Text('YENİDEN OYNA', style: TextStyle(fontWeight: FontWeight.bold)),
+              child: const Text(
+                'YENİDEN OYNA',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
             ),
           ],
         );
@@ -144,10 +157,7 @@ class _StoveScreenState extends ConsumerState<StoveScreen> {
           style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
         ),
         actions: const [
-          Padding(
-            padding: EdgeInsets.only(right: 12.0),
-            child: TimerBar(),
-          ),
+          Padding(padding: EdgeInsets.only(right: 12.0), child: TimerBar()),
         ],
       ),
       body: SafeArea(
@@ -165,11 +175,19 @@ class _StoveScreenState extends ConsumerState<StoveScreen> {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            const Icon(Icons.soup_kitchen_outlined, size: 72, color: Colors.grey),
+            const Icon(
+              Icons.soup_kitchen_outlined,
+              size: 72,
+              color: Colors.grey,
+            ),
             const SizedBox(height: 16),
             const Text(
               'Tencere Hazır Değil!',
-              style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Colors.white),
+              style: TextStyle(
+                fontSize: 22,
+                fontWeight: FontWeight.bold,
+                color: Colors.white,
+              ),
             ),
             const SizedBox(height: 8),
             const Text(
@@ -182,7 +200,9 @@ class _StoveScreenState extends ConsumerState<StoveScreen> {
               style: ElevatedButton.styleFrom(
                 backgroundColor: Colors.deepOrange,
                 foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
               ),
               onPressed: () => Navigator.pop(context),
               child: const Text('TEZGAHA DÖN'),
@@ -202,7 +222,9 @@ class _StoveScreenState extends ConsumerState<StoveScreen> {
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: isBalanced ? Colors.teal.withOpacity(0.2) : Colors.red.withOpacity(0.2),
+              color: isBalanced
+                  ? Colors.teal.withValues(alpha: 0.2)
+                  : Colors.red.withValues(alpha: 0.2),
               borderRadius: BorderRadius.circular(12),
               border: Border.all(
                 color: isBalanced ? Colors.tealAccent : Colors.redAccent,
@@ -212,7 +234,9 @@ class _StoveScreenState extends ConsumerState<StoveScreen> {
             child: Row(
               children: [
                 Icon(
-                  isBalanced ? Icons.screen_rotation_rounded : Icons.warning_rounded,
+                  isBalanced
+                      ? Icons.screen_rotation_rounded
+                      : Icons.warning_rounded,
                   color: isBalanced ? Colors.tealAccent : Colors.redAccent,
                 ),
                 const SizedBox(width: 10),
@@ -240,66 +264,80 @@ class _StoveScreenState extends ConsumerState<StoveScreen> {
               value: _cookingProgress,
               minHeight: 14,
               backgroundColor: Colors.white12,
-              valueColor: const AlwaysStoppedAnimation<Color>(Colors.deepOrange),
+              valueColor: const AlwaysStoppedAnimation<Color>(
+                Colors.deepOrange,
+              ),
             ),
           ),
           const SizedBox(height: 6),
           Text(
             'Pişme: %${(_cookingProgress * 100).toInt()}',
-            style: const TextStyle(color: Colors.white70, fontSize: 13, fontWeight: FontWeight.bold),
+            style: const TextStyle(
+              color: Colors.white70,
+              fontSize: 13,
+              fontWeight: FontWeight.bold,
+            ),
           ),
-          const Spacer(),
-
           // Balance Meter & Tencere (Pan on the stove burner)
-          Stack(
-            alignment: Alignment.center,
-            children: [
-              // Safe Burner ring
-              Container(
-                width: 220,
-                height: 220,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: isBalanced ? Colors.deepOrangeAccent : Colors.red,
-                    width: 4,
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: isBalanced ? Colors.orange.withOpacity(0.3) : Colors.red.withOpacity(0.5),
-                      blurRadius: 24,
-                      spreadRadius: 8,
+          Expanded(
+            child: Center(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    // Safe Burner ring
+                    Container(
+                      width: 220,
+                      height: 220,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: isBalanced
+                              ? Colors.deepOrangeAccent
+                              : Colors.red,
+                          width: 4,
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: isBalanced
+                                ? Colors.orange.withValues(alpha: 0.3)
+                                : Colors.red.withValues(alpha: 0.5),
+                            blurRadius: 24,
+                            spreadRadius: 8,
+                          ),
+                        ],
+                      ),
+                    ),
+
+                    // Animated Tilting Pot (moves horizontally based on accelerometer)
+                    Transform.translate(
+                      offset: Offset(_potPosition * 80.0, 0),
+                      child: Container(
+                        width: 110,
+                        height: 110,
+                        decoration: BoxDecoration(
+                          color: Colors.brown.shade800,
+                          shape: BoxShape.circle,
+                          boxShadow: const [
+                            BoxShadow(color: Colors.black54, blurRadius: 10),
+                          ],
+                        ),
+                        child: const Center(
+                          child: Icon(
+                            Icons.soup_kitchen_rounded,
+                            size: 60,
+                            color: Colors.amber,
+                          ),
+                        ),
+                      ),
                     ),
                   ],
                 ),
               ),
-
-              // Animated Tilting Pot (moves horizontally based on accelerometer)
-              Transform.translate(
-                offset: Offset(_potPosition * 80.0, 0),
-                child: Container(
-                  width: 110,
-                  height: 110,
-                  decoration: BoxDecoration(
-                    color: Colors.brown.shade800,
-                    shape: BoxShape.circle,
-                    boxShadow: const [
-                      BoxShadow(color: Colors.black54, blurRadius: 10),
-                    ],
-                  ),
-                  child: const Center(
-                    child: Icon(
-                      Icons.soup_kitchen_rounded,
-                      size: 60,
-                      color: Colors.amber,
-                    ),
-                  ),
-                ),
-              ),
-            ],
+            ),
           ),
 
-          const Spacer(),
           const Text(
             '📱 Telefonu sağa/sola eğerek tencereyi hizada tut',
             style: TextStyle(color: Colors.white54, fontSize: 13),
