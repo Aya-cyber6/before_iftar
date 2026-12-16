@@ -7,6 +7,7 @@ import 'package:sensors_plus/sensors_plus.dart';
 
 import '../../logic/game_controller.dart';
 import '../widgets/timer_bar.dart';
+import '../widgets/basket_display.dart';
 import '../../data/local/database_helper.dart';
 
 class StoveScreen extends ConsumerStatefulWidget {
@@ -164,6 +165,13 @@ class _StoveScreenState extends ConsumerState<StoveScreen> {
         child: !state.isFilled
             ? _buildNotReadyView()
             : _buildInteractiveStoveView(isBalanced),
+      ),
+      bottomNavigationBar: const SafeArea(
+        top: false,
+        child: SizedBox(
+          height: 125,
+          child: Center(child: BasketDisplay(width: 250, height: 125)),
+        ),
       ),
     );
   }

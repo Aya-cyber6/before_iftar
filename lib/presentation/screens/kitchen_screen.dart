@@ -1,12 +1,12 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../logic/game_controller.dart';
 import '../widgets/timer_bar.dart';
 import '../widgets/leaderboard_dialog.dart';
-import 'cookbook_screen.dart';
 import 'prep_screen.dart';
-import 'stove_screen.dart';
 import 'fridge_screen.dart';
 import 'pantry_screen.dart';
 import 'intro_screen.dart';
@@ -18,25 +18,293 @@ class KitchenScreen extends ConsumerStatefulWidget {
   ConsumerState<KitchenScreen> createState() => _KitchenScreenState();
 }
 
-class _KitchenScreenState extends ConsumerState<KitchenScreen> {
+class _KitchenScreenState extends ConsumerState<KitchenScreen>
+    with TickerProviderStateMixin {
   // SET TO true TO SEE THE CLICKABLE BOXES HIGHLIGHTED OVER YOUR ARTWORK
   final bool _showDebugHitboxes = false;
+  late final AnimationController _cookingProgressController;
+  bool _hasSaucedTray = false;
+  bool _isOvenOpen = false;
+  bool _trayIsInOven = false;
+  bool _isCooking = false;
+  bool _hasStartedCooking = false;
+  bool _ovenCooked = false;
 
-  void _showMustPickRecipeWarning() {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text(
-          '⚠️ Önce tezgâhtaki Yemek Kitabı\'ndan bir tarif seçmelisin!',
-        ),
-        backgroundColor: Color.fromARGB(255, 153, 109, 95),
-        duration: Duration(milliseconds: 1500),
+  static const double _greenStopZoneStart = 0.46;
+  static const double _greenStopZoneEnd = 0.53;
+
+  @override
+  void initState() {
+    super.initState();
+    _cookingProgressController = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 10),
+    )..addStatusListener(_onCookingProgressStatusChanged);
+  }
+
+  @override
+  void dispose() {
+    _cookingProgressController.dispose();
+    super.dispose();
+  }
+
+  void _onCookingProgressStatusChanged(AnimationStatus status) {
+    if (status != AnimationStatus.completed || !mounted) {
+      return;
+    }
+
+    setState(() => _isCooking = false);
+    _showGameOverDialog();
+  }
+
+  void _startOvenCooking() {
+    if (!_trayIsInOven ||
+        _isOvenOpen ||
+        _isCooking ||
+        _ovenCooked ||
+        _cookingProgressController.isCompleted) {
+      return;
+    }
+
+    setState(() {
+      _isCooking = true;
+      _hasStartedCooking = true;
+    });
+    _cookingProgressController.forward();
+  }
+
+  void _stopOvenCooking() {
+    if (!_isCooking) {
+      return;
+    }
+
+    final isInGreenZone =
+        _cookingProgressController.value >= _greenStopZoneStart &&
+        _cookingProgressController.value <= _greenStopZoneEnd;
+    _cookingProgressController.stop();
+    setState(() {
+      _isCooking = false;
+      _ovenCooked = isInGreenZone;
+    });
+
+    if (isInGreenZone) {
+      ref.read(gameProvider.notifier).completeCooking();
+      _showCookingSuccessDialog();
+    }
+  }
+
+  void _showCookingSuccessDialog() {
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => AlertDialog(
+        key: const ValueKey('cooking-success-dialog'),
+        title: const Text('YEMEK HAZIR!'),
+        content: const Text('Zamanında durdurdun, yemeğin hazır.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('TAMAM'),
+          ),
+        ],
       ),
     );
   }
 
-  void _openCookbook() {
-    Navigator.of(context)
-        .push(MaterialPageRoute(builder: (_) => const CookbookScreen()));
+  Future<void> _openPrepScreen() async {
+    final trayReady = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(builder: (_) => const PrepScreen()),
+    );
+    if (trayReady == true && mounted) {
+      setState(() => _hasSaucedTray = true);
+    }
+  }
+
+  void _openOven() {
+    if (!_hasSaucedTray || _isCooking) {
+      return;
+    }
+
+    setState(() => _isOvenOpen = !_isOvenOpen);
+  }
+
+  Widget _buildOvenCookingControls() {
+    final canStart = !_isCooking && !_ovenCooked;
+    final canStop = _isCooking;
+
+    Widget imageButton({
+      required String asset,
+      required String key,
+      required String label,
+      required bool enabled,
+      required VoidCallback onPressed,
+    }) {
+      return Semantics(
+        button: true,
+        label: label,
+        enabled: enabled,
+        child: GestureDetector(
+          key: ValueKey(key),
+          behavior: HitTestBehavior.opaque,
+          onTap: enabled ? onPressed : null,
+          child: Opacity(
+            opacity: enabled ? 1 : 0.45,
+            child: ClipOval(
+              child: Image.asset(
+                asset,
+                width: 58,
+                height: 58,
+                fit: BoxFit.cover,
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 8, bottom: 16),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                imageButton(
+                  asset: 'assets/images/start.png',
+                  key: 'start-cooking-button',
+                  label: 'Pişirmeyi başlat',
+                  enabled: canStart,
+                  onPressed: _startOvenCooking,
+                ),
+                const SizedBox(width: 20),
+                imageButton(
+                  asset: 'assets/images/stop.png',
+                  key: 'stop-cooking-button',
+                  label: 'Pişirmeyi durdur',
+                  enabled: canStop,
+                  onPressed: _stopOvenCooking,
+                ),
+              ],
+            ),
+          ),
+          if (_hasStartedCooking) ...[
+            const SizedBox(height: 4),
+            SizedBox(
+              width: double.infinity,
+              child: AspectRatio(
+                aspectRatio: 1344 / 768,
+                child: LayoutBuilder(
+                  builder: (context, constraints) => Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      Positioned.fill(
+                        child: Image.asset(
+                          'assets/images/cookingTimer.png.png',
+                          key: const ValueKey('oven-cooking-timer'),
+                          fit: BoxFit.fill,
+                        ),
+                      ),
+                      AnimatedBuilder(
+                        animation: _cookingProgressController,
+                        builder: (context, child) => Positioned(
+                          left:
+                              _cookingProgressController.value *
+                              (constraints.maxWidth - 72),
+                          top: constraints.maxHeight * 0.23,
+                          width: 72,
+                          height: 120,
+                          child: child!,
+                        ),
+                        child: Image.asset(
+                          'assets/images/wooden_spoon.png',
+                          key: const ValueKey('oven-cooking-spoon'),
+                          fit: BoxFit.contain,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSaucedTray() {
+    const traySize = Size(590, 222);
+    final screenSize = MediaQuery.sizeOf(context);
+    final canvasScale = math.min(
+      screenSize.width / 1080,
+      screenSize.height / 1920,
+    );
+    final feedbackSize = Size(
+      traySize.width * canvasScale,
+      traySize.height * canvasScale,
+    );
+    return Positioned(
+      key: const ValueKey('kitchen-sauced-tray'),
+      left: 440,
+      bottom: 150,
+      width: traySize.width,
+      height: traySize.height,
+      child: Draggable<String>(
+        data: 'sauced_tray',
+        dragAnchorStrategy: pointerDragAnchorStrategy,
+        feedback: Material(
+          color: Colors.transparent,
+          child: Transform.translate(
+            offset: Offset(-feedbackSize.width / 2, -feedbackSize.height / 2),
+            child: SizedBox(
+              key: const ValueKey('kitchen-sauced-tray-feedback'),
+              width: feedbackSize.width,
+              height: feedbackSize.height,
+              child: Image.asset(
+                'assets/images/tomatosauceAddedTray.png',
+                fit: BoxFit.contain,
+              ),
+            ),
+          ),
+        ),
+        childWhenDragging: const SizedBox.shrink(),
+        child: Image.asset(
+          'assets/images/tomatosauceAddedTray.png',
+          fit: BoxFit.contain,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildOvenDropTarget() {
+    return Positioned(
+      key: const ValueKey('oven-drop-target'),
+      left: 20,
+      top: 820,
+      width: 350,
+      height: 340,
+      child: DragTarget<String>(
+        onWillAcceptWithDetails: (details) =>
+            details.data == 'sauced_tray' &&
+            _hasSaucedTray &&
+            _isOvenOpen &&
+            !_trayIsInOven,
+        onAcceptWithDetails: (details) {
+          if (details.data != 'sauced_tray' ||
+              !_hasSaucedTray ||
+              !_isOvenOpen ||
+              _trayIsInOven) {
+            return;
+          }
+          setState(() => _trayIsInOven = true);
+        },
+        builder: (context, _, _) => const SizedBox.expand(),
+      ),
+    );
   }
 
   void _openFridge() {
@@ -127,9 +395,6 @@ class _KitchenScreenState extends ConsumerState<KitchenScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final state = ref.watch(gameProvider);
-    final hasRecipe = state.hasSelectedRecipe;
-
     // Listen for Game Over
     ref.listen<GameState>(gameProvider, (previous, next) {
       if (next.status == GameStatus.gameOver &&
@@ -152,90 +417,60 @@ class _KitchenScreenState extends ConsumerState<KitchenScreen> {
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
-                    Image.asset(
-                      'assets/images/kitchen_bg.png',
-                      fit: BoxFit.fill,
+                    Positioned.fill(
+                      child: Image.asset(
+                        _trayIsInOven && _isOvenOpen
+                            ? 'assets/images/trayInKitchenScreen.jpeg'
+                            : _isOvenOpen
+                            ? 'assets/images/openOvenKitchenScreen.jpeg'
+                            : _trayIsInOven && (_isCooking || _ovenCooked)
+                            ? 'assets/images/ovenClosedKitchen.jpeg'
+                            : 'assets/images/kitchen_bg1.png',
+                        fit: BoxFit.fill,
+                      ),
                     ),
+                    if (_hasSaucedTray && !_trayIsInOven) _buildSaucedTray(),
 
                     // 1. REFRIGERATOR (Opens dedicated FridgeScreen)
                     _buildHotspot(
+                      key: const ValueKey('kitchen-hotspot-fridge'),
                       left: 756,
                       top: 480,
                       width: 324,
                       height: 864,
-                      label: 'Buzdolabı',
-                      icon: Icons.kitchen_rounded,
-                      isLocked: !hasRecipe,
-                      onTap: hasRecipe
-                          ? _openFridge
-                          : _showMustPickRecipeWarning,
+                      onTap: _openFridge,
                     ),
 
                     // 2. CUPBOARDS / PANTRY (Opens dedicated PantryScreen)
                     _buildHotspot(
+                      key: const ValueKey('kitchen-hotspot-pantry'),
                       left: 16,
                       top: 77,
                       width: 470,
                       height: 422,
-                      label: 'Dolap & Kiler',
-                      icon: Icons.inventory_2_rounded,
-                      isLocked: !hasRecipe,
-                      onTap: hasRecipe
-                          ? _openPantry
-                          : _showMustPickRecipeWarning,
+                      onTap: _openPantry,
                     ),
 
                     // 3. PREPARATION COUNTER
                     _buildHotspot(
+                      key: const ValueKey('kitchen-hotspot-prep'),
                       left: 486,
                       top: 634,
                       width: 238,
                       height: 307,
-                      label: 'Hazırlık Tezgahı',
-                      icon: Icons.countertops_rounded,
-                      isLocked: !hasRecipe,
-                      onTap: hasRecipe
-                          ? () => Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => const PrepScreen(),
-                              ),
-                            )
-                          : _showMustPickRecipeWarning,
+                      onTap: _openPrepScreen,
                     ),
 
-                    // 4. COOKBOOK ON THE COUNTER
-                    _buildHotspot(
-                      left: 22,
-                      top: 1210,
-                      width: 378,
-                      height: 710,
-                      label: 'Tarif Kitabı',
-                      icon: Icons.menu_book_rounded,
-                      isLocked: false,
-                      isImportant:
-                          !hasRecipe, // Pulsing/Glow cue to click first
-                      onTap: _openCookbook,
-                    ),
-
-                    // 5. STOVE / OCAK
-                    _buildHotspot(
-                      left: 27,
-                      top: 595,
-                      width: 324,
-                      height: 576,
-                      label: 'Ocak',
-                      icon: Icons.local_fire_department_rounded,
-                      isLocked: !hasRecipe,
-                      onTap: hasRecipe
-                          ? () => Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => const StoveScreen(),
-                              ),
-                            )
-                          : _showMustPickRecipeWarning,
-                    ),
+                    if (_hasSaucedTray)
+                      _buildHotspot(
+                        key: const ValueKey('kitchen-hotspot-stove'),
+                        left: 27,
+                        top: 595,
+                        width: 324,
+                        height: 576,
+                        onTap: _openOven,
+                      ),
+                    if (_isOvenOpen && !_trayIsInOven) _buildOvenDropTarget(),
                   ],
                 ),
               ),
@@ -272,147 +507,12 @@ class _KitchenScreenState extends ConsumerState<KitchenScreen> {
                           );
                         },
                       ),
-                      const SizedBox(width: 8),
-                      Flexible(
-                        child: InkWell(
-                          onTap: _openCookbook,
-                          borderRadius: BorderRadius.circular(20),
-                          child: Chip(
-                            backgroundColor: hasRecipe
-                                ? Colors.green.shade100
-                                : Colors.red.shade100,
-                            avatar: Icon(
-                              Icons.menu_book,
-                              size: 18,
-                              color: hasRecipe
-                                  ? Colors.green.shade800
-                                  : Colors.red.shade800,
-                            ),
-                            label: Text(
-                              hasRecipe
-                                  ? 'Tarif: ${state.selectedRecipeId!.toUpperCase()}'
-                                  : '📖 KİTAPTAN SEÇ!',
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontWeight: FontWeight.bold,
-                                color: hasRecipe
-                                    ? Colors.green.shade900
-                                    : Colors.red.shade900,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
                     ],
                   ),
                 ),
-
-                if (!hasRecipe)
-                  Container(
-                    margin: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 4,
-                    ),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 8,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.amber.shade100.withValues(alpha: 0.95),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(
-                        color: Colors.amber.shade800,
-                        width: 1.5,
-                      ),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: const [
-                        Icon(
-                          Icons.touch_app_rounded,
-                          color: Colors.brown,
-                          size: 20,
-                        ),
-                        SizedBox(width: 8),
-                        Flexible(
-                          child: Text(
-                            'Tezgâhtaki Yemek Kitabı\'na dokunarak tarif seç!',
-                            style: TextStyle(
-                              fontWeight: FontWeight.bold,
-                              color: Colors.brown,
-                              fontSize: 12,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
 
                 const Spacer(),
-
-                // Bottom Floating Inventory Tray
-                Container(
-                  margin: const EdgeInsets.all(12),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 8,
-                  ),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF2E1C14).withValues(alpha: 0.85),
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(
-                      color: Colors.amber.withValues(alpha: 0.4),
-                    ),
-                  ),
-                  child: Row(
-                    children: [
-                      const Text(
-                        'Sepet: ',
-                        style: TextStyle(
-                          color: Colors.amber,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 13,
-                        ),
-                      ),
-                      Expanded(
-                        child: state.inventory.isEmpty
-                            ? const Text(
-                                'Henüz malzeme yok',
-                                style: TextStyle(
-                                  color: Colors.white54,
-                                  fontSize: 12,
-                                ),
-                              )
-                            : SingleChildScrollView(
-                                scrollDirection: Axis.horizontal,
-                                child: Row(
-                                  children: state.inventory
-                                      .map(
-                                        (item) => Padding(
-                                          padding: const EdgeInsets.only(
-                                            right: 6.0,
-                                          ),
-                                          child: Chip(
-                                            visualDensity:
-                                                VisualDensity.compact,
-                                            backgroundColor: Colors.white,
-                                            label: Text(
-                                              item.toUpperCase(),
-                                              style: const TextStyle(
-                                                fontSize: 10,
-                                                fontWeight: FontWeight.bold,
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                      )
-                                      .toList(),
-                                ),
-                              ),
-                      ),
-                    ],
-                  ),
-                ),
+                if (_trayIsInOven && !_isOvenOpen) _buildOvenCookingControls(),
               ],
             ),
           ),
@@ -423,15 +523,13 @@ class _KitchenScreenState extends ConsumerState<KitchenScreen> {
 
   // Hotspot Helper Widget
   Widget _buildHotspot({
+    required Key key,
     required double left,
     required double top,
     required double width,
     required double height,
-    required String label,
-    required IconData icon,
     required VoidCallback onTap,
     bool isLocked = false,
-    bool isImportant = false,
   }) {
     return Positioned(
       left: left,
@@ -439,9 +537,10 @@ class _KitchenScreenState extends ConsumerState<KitchenScreen> {
       width: width,
       height: height,
       child: GestureDetector(
+        key: key,
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
-        child: Container(
+        child: DecoratedBox(
           decoration: BoxDecoration(
             color: _showDebugHitboxes
                 ? (isLocked
@@ -449,48 +548,11 @@ class _KitchenScreenState extends ConsumerState<KitchenScreen> {
                       : Colors.green.withValues(alpha: 0.35))
                 : Colors.transparent,
             border: _showDebugHitboxes
-                ? Border.all(
-                    color: isLocked ? Colors.red : Colors.greenAccent,
-                    width: 2,
-                  )
+                ? Border.all(color: isLocked ? Colors.red : Colors.greenAccent)
                 : null,
             borderRadius: BorderRadius.circular(12),
           ),
-          alignment: Alignment.center,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            decoration: BoxDecoration(
-              color: isImportant
-                  ? Colors.deepOrange.withValues(alpha: 0.9)
-                  : Colors.black.withValues(alpha: 0.65),
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(
-                color: isImportant ? Colors.amberAccent : Colors.white24,
-                width: isImportant ? 1.5 : 1.0,
-              ),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  isLocked ? Icons.lock : icon,
-                  size: 14,
-                  color: isLocked
-                      ? Colors.white70
-                      : (isImportant ? Colors.amberAccent : Colors.white),
-                ),
-                const SizedBox(width: 4),
-                Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.bold,
-                    color: isLocked ? Colors.white70 : Colors.white,
-                  ),
-                ),
-              ],
-            ),
-          ),
+          child: const SizedBox.expand(),
         ),
       ),
     );

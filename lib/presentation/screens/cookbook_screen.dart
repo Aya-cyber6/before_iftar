@@ -29,7 +29,7 @@ class _CookbookScreenState extends ConsumerState<CookbookScreen> {
     final data = await DatabaseHelper.instance.getAllRecipes();
 
     setState(() {
-      _recipes = data; // Directly from SQLite, NO fallback!
+      _recipes = data.where((recipe) => recipe.id == 'karniyarik').toList();
       _isLoading = false;
     });
     print(
@@ -85,35 +85,81 @@ class _CookbookScreenState extends ConsumerState<CookbookScreen> {
             Expanded(
               child: PageView.builder(
                 controller: _pageController,
-                itemCount: _recipes.length,
+                reverse: true,
+                itemCount: _recipes.isEmpty ? 0 : _recipes.length + 1,
                 onPageChanged: (index) => setState(() => _currentPage = index),
                 itemBuilder: (context, index) {
+                  if (index == _recipes.length) {
+                    return _buildComingSoonPage();
+                  }
                   return _buildBookPage(_recipes[index], index);
                 },
               ),
             ),
 
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: List.generate(
-                _recipes.length,
-                (i) => Container(
-                  margin: const EdgeInsets.symmetric(
-                    horizontal: 4,
-                    vertical: 16,
-                  ),
-                  width: _currentPage == i ? 18 : 8,
-                  height: 8,
-                  decoration: BoxDecoration(
-                    color: _currentPage == i
-                        ? const Color(0xFFFFD54F)
-                        : Colors.white24,
-                    borderRadius: BorderRadius.circular(4),
+            if (_currentPage < _recipes.length)
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: List.generate(
+                  _recipes.length,
+                  (i) => Container(
+                    margin: const EdgeInsets.symmetric(
+                      horizontal: 4,
+                      vertical: 16,
+                    ),
+                    width: _currentPage == i ? 18 : 8,
+                    height: 8,
+                    decoration: BoxDecoration(
+                      color: _currentPage == i
+                          ? const Color(0xFFFFD54F)
+                          : Colors.white24,
+                      borderRadius: BorderRadius.circular(4),
+                    ),
                   ),
                 ),
               ),
-            ),
           ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildComingSoonPage() {
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFF9E6),
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: const [
+          BoxShadow(
+            color: Colors.black45,
+            blurRadius: 16,
+            spreadRadius: 2,
+            offset: Offset(4, 6),
+          ),
+        ],
+        border: Border.all(color: const Color(0xFFD7CCC8), width: 2),
+      ),
+      child: const Center(
+        child: Padding(
+          padding: EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.menu_book_rounded, size: 64, color: Colors.deepOrange),
+              SizedBox(height: 16),
+              Text(
+                'Diğer tarifler yakında!',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontFamily: 'serif',
+                  fontSize: 24,
+                  fontWeight: FontWeight.bold,
+                  color: Color(0xFF4E342E),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

@@ -1,4 +1,5 @@
 import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 enum GameStatus { idle, running, victory, gameOver }
@@ -13,7 +14,7 @@ class GameState {
   final bool isCooked;
 
   GameState({
-    this.secondsRemaining = 180,// Default to 3 minutes (180 seconds)
+    this.secondsRemaining = 180, // Default to 3 minutes (180 seconds)
     this.status = GameStatus.idle,
     this.selectedRecipeId,
     this.inventory = const [],
@@ -22,9 +23,12 @@ class GameState {
     this.isCooked = false,
   });
 
-  bool get hasSelectedRecipe => selectedRecipeId != null; // Returns true if a recipe has been selected, false otherwise.
+  bool get hasSelectedRecipe =>
+      selectedRecipeId !=
+      null; // Returns true if a recipe has been selected, false otherwise.
 
-  GameState copyWith({// Creates a new GameState instance with updated values. If a parameter is not provided, it retains the current value from the existing state.
+  GameState copyWith({
+    // Creates a new GameState instance with updated values. If a parameter is not provided, it retains the current value from the existing state.
     int? secondsRemaining,
     GameStatus? status,
     String? selectedRecipeId,
@@ -44,14 +48,18 @@ class GameState {
     );
   }
 }
+
 // `StateNotifier` itself is **mutable**, but the `GameState` it holds is completely **immutable** (frozen). Instead of modifying existing data in place, every update generates a brand-new snapshot object (`state = state.copyWith(...)`) and replaces the old reference, which makes comparison trivial (just checking if the memory address changed), enables instant undo/redo by simply saving older snapshot objects in a list, and prevents background tasks from corrupting past states during debugging.
 class GameNotifier extends StateNotifier<GameState> {
   Timer? _timer;
-  GameNotifier() : super(GameState()); // Initializes the GameNotifier with an initial GameState.
+  GameNotifier()
+    : super(
+        GameState(),
+      ); // Initializes the GameNotifier with an initial GameState.
 
   void startGame() {
-    _timer?.cancel();// Cancel any existing timer to prevent multiple timers from running simultaneously.
-    state = GameState(status: GameStatus.running, secondsRemaining: 180);// Reset the game state to the initial values, setting the status to running and the timer to 3 minutes (180 seconds).
+    _timer?.cancel(); // Cancel any existing timer to prevent multiple timers from running simultaneously.
+    state = GameState(status: GameStatus.running, secondsRemaining: 180); // Reset the game state to the initial values, setting the status to running and the timer to 3 minutes (180 seconds).
     _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (state.secondsRemaining > 0) {
         state = state.copyWith(secondsRemaining: state.secondsRemaining - 1);
@@ -72,6 +80,16 @@ class GameNotifier extends StateNotifier<GameState> {
     }
   }
 
+  void removeIngredient(String item) {
+    if (state.inventory.contains(item)) {
+      state = state.copyWith(
+        inventory: state.inventory
+            .where((ingredient) => ingredient != item)
+            .toList(),
+      );
+    }
+  }
+
   void completeCoring() => state = state.copyWith(isCored: true);
   void completeFilling() => state = state.copyWith(isFilled: true);
   void completeCooking() {
@@ -81,7 +99,7 @@ class GameNotifier extends StateNotifier<GameState> {
 
   void resetGame() {
     _timer?.cancel();
-    state = GameState();// Reset the game state to its initial values
+    state = GameState(); // Reset the game state to its initial values
   }
 
   @override
@@ -90,6 +108,7 @@ class GameNotifier extends StateNotifier<GameState> {
     super.dispose();
   }
 }
+
 // The `gameProvider` is a Riverpod provider that exposes the `GameNotifier` and its associated `GameState`. It allows widgets to listen to changes in the game state and rebuild accordingly.
 final gameProvider = StateNotifierProvider<GameNotifier, GameState>((ref) {
   return GameNotifier();
