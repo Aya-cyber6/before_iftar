@@ -5,12 +5,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sensors_plus/sensors_plus.dart';
 
+import 'package:before_iftar/audio/audio_service.dart';
 import 'package:before_iftar/logic/game_controller.dart';
 import 'package:before_iftar/main.dart';
 import 'package:before_iftar/presentation/screens/fridge_screen.dart';
 import 'package:before_iftar/presentation/screens/kitchen_screen.dart';
 import 'package:before_iftar/presentation/screens/pantry_screen.dart';
+import 'package:before_iftar/presentation/screens/prep_screen.dart';
 import 'package:before_iftar/presentation/widgets/basket_display.dart';
+import 'package:before_iftar/presentation/widgets/game_hint.dart';
 import 'package:before_iftar/presentation/widgets/timer_bar.dart';
 
 void main() {
@@ -24,7 +27,7 @@ void main() {
     notifier.dispose();
   });
 
-  testWidgets('tapping a basket item removes it from inventory', (
+  testWidgets('tapping a basket item does not return it to inventory', (
     WidgetTester tester,
   ) async {
     final container = ProviderContainer();
@@ -45,7 +48,72 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('basket-item-eggplant')));
     await tester.pump();
 
-    expect(container.read(gameProvider).inventory, isEmpty);
+    expect(container.read(gameProvider).inventory, contains('eggplant'));
+  });
+
+  testWidgets('basket scrolls horizontally while keeping items draggable', (
+    WidgetTester tester,
+  ) async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    for (final item in [
+      'eggplant',
+      'minced_meat',
+      'tomato_paste',
+      'tomato',
+      'juice',
+      'pepper',
+    ]) {
+      container.read(gameProvider.notifier).addIngredient(item);
+    }
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(
+          home: Scaffold(
+            body: Center(
+              child: BasketDisplay(
+                width: 250,
+                height: 125,
+                enableItemDragging: true,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final scrollable = find.descendant(
+      of: find.byType(BasketDisplay),
+      matching: find.byType(Scrollable),
+    );
+    final position = tester.state<ScrollableState>(scrollable).position;
+    expect(position.maxScrollExtent, greaterThan(0));
+
+    await tester.drag(scrollable, const Offset(-200, 0));
+    await tester.pumpAndSettle();
+
+    expect(position.pixels, greaterThan(0));
+  });
+
+  testWidgets('game hints render as plain text without a framed box', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(body: GameHint(message: 'Follow the next step.')),
+      ),
+    );
+
+    expect(find.text('Follow the next step.'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(GameHint),
+        matching: find.byType(Material),
+      ),
+      findsNothing,
+    );
   });
 
   testWidgets('pantry targets display their ingredient sprites', (
@@ -68,6 +136,25 @@ void main() {
     expect(find.text('Kuru bakliyat ve baharatları seç:'), findsNothing);
     expect(find.byType(TimerBar), findsNothing);
 
+    final sugarTarget = find.byKey(const ValueKey('pantry-item-sugar'));
+    final sugarDraggable = tester.widget<Draggable<String>>(
+      find.descendant(
+        of: sugarTarget,
+        matching: find.byType(Draggable<String>),
+      ),
+    );
+    final feedbackTransform =
+        (sugarDraggable.feedback as Material).child as Transform;
+    final sugarRect = tester.getRect(sugarTarget);
+    expect(
+      feedbackTransform.transform.storage[12],
+      closeTo(-sugarRect.width / 2, 0.01),
+    );
+    expect(
+      feedbackTransform.transform.storage[13],
+      closeTo(-sugarRect.height / 2, 0.01),
+    );
+
     for (final asset in [
       'rice.png',
       'tomatoJar.png',
@@ -84,9 +171,29 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('pantry-item-sugar')));
     await tester.pump();
+    expect(container.read(gameProvider).inventory, isNot(contains('sugar')));
 
+    final pantrySlot = tester.getCenter(
+      find.byKey(const ValueKey('pantry-item-sugar')),
+    );
+    final basketDropTarget = tester.getCenter(
+      find.byKey(const ValueKey('ingredient-basket-drop-target')),
+    );
+    await tester.dragFrom(pantrySlot, basketDropTarget - pantrySlot);
+    await tester.pumpAndSettle();
     expect(container.read(gameProvider).inventory, contains('sugar'));
     expect(find.byKey(const ValueKey('basket-item-sugar')), findsOneWidget);
+
+    final basketItem = tester.getCenter(
+      find.byKey(const ValueKey('basket-item-sugar')),
+    );
+    await tester.tap(find.byKey(const ValueKey('basket-item-sugar')));
+    await tester.pump();
+    expect(container.read(gameProvider).inventory, contains('sugar'));
+
+    await tester.dragFrom(basketItem, pantrySlot - basketItem);
+    await tester.pumpAndSettle();
+    expect(container.read(gameProvider).inventory, isNot(contains('sugar')));
   });
 
   testWidgets('fridge hides the instruction banner and game timer', (
@@ -104,6 +211,278 @@ void main() {
 
     expect(find.text('Malzemelere dokunarak sepetine ekle:'), findsNothing);
     expect(find.byType(TimerBar), findsNothing);
+  });
+
+  testWidgets('fridge ingredients require basket drops and can be returned', (
+    WidgetTester tester,
+  ) async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    tester.view.physicalSize = const Size(672, 1496);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: FridgeScreen()),
+      ),
+    );
+
+    final source = find.byKey(const ValueKey('fridge-item-eggplant'));
+    await tester.tap(source);
+    await tester.pump();
+    expect(container.read(gameProvider).inventory, isNot(contains('eggplant')));
+
+    var sourceCenter = tester.getCenter(source);
+    var basketCenter = tester.getCenter(
+      find.byKey(const ValueKey('ingredient-basket-drop-target')),
+    );
+    await tester.dragFrom(sourceCenter, basketCenter - sourceCenter);
+    await tester.pumpAndSettle();
+    expect(container.read(gameProvider).inventory, contains('eggplant'));
+    expect(find.byType(FridgeScreen), findsOneWidget);
+
+    sourceCenter = tester.getCenter(source);
+    basketCenter = tester.getCenter(
+      find.byKey(const ValueKey('basket-item-eggplant')),
+    );
+    await tester.dragFrom(basketCenter, sourceCenter - basketCenter);
+    await tester.pumpAndSettle();
+    expect(container.read(gameProvider).inventory, isNot(contains('eggplant')));
+  });
+
+  testWidgets('kitchen HUD toggles the global audio mute state', (
+    WidgetTester tester,
+  ) async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    tester.view.physicalSize = const Size(672, 1496);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: KitchenScreen()),
+      ),
+    );
+
+    expect(container.read(audioServiceProvider), isFalse);
+    await tester.tap(find.byKey(const ValueKey('audio-mute-toggle')));
+    await tester.pumpAndSettle();
+
+    expect(container.read(audioServiceProvider), isTrue);
+    expect(find.byIcon(Icons.volume_off_rounded), findsOneWidget);
+  });
+
+  test('eggplant cut progress caps at three and resets on a new game', () {
+    final notifier = GameNotifier();
+
+    notifier.recordEggplantCut();
+    notifier.recordEggplantCut();
+    notifier.recordEggplantCut();
+    notifier.recordEggplantCut();
+    expect(notifier.state.cutEggplantsCount, 3);
+    notifier.savePrepProgress(const PrepProgress(shelfBowlOnBoard: true));
+
+    notifier.startGame();
+    expect(notifier.state.cutEggplantsCount, 0);
+    expect(notifier.state.prepProgress.shelfBowlOnBoard, isFalse);
+    notifier.dispose();
+  });
+
+  testWidgets('prep progress is restored after leaving and reopening prep', (
+    WidgetTester tester,
+  ) async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final game = container.read(gameProvider.notifier);
+    game
+      ..recordEggplantCut()
+      ..recordEggplantCut()
+      ..recordEggplantCut()
+      ..addIngredient('rice');
+    tester.view.physicalSize = const Size(672, 1496);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: TextButton(
+                key: const ValueKey('open-prep'),
+                onPressed: () {
+                  Navigator.of(context).push<void>(
+                    MaterialPageRoute<void>(builder: (_) => const PrepScreen()),
+                  );
+                },
+                child: const Text('Open prep'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.byKey(const ValueKey('open-prep')));
+    await tester.pumpAndSettle();
+    final dropArea = tester.getRect(
+      find.byKey(const ValueKey('counter-drop-area')),
+    );
+    final rice = tester.getCenter(
+      find.byKey(const ValueKey('basket-item-rice')),
+    );
+    final counterSlot = Offset(
+      dropArea.left + dropArea.width * 0.1,
+      dropArea.top + dropArea.height * 0.65,
+    );
+    await tester.dragFrom(rice, counterSlot - rice);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('counter-placed-rice')), findsOneWidget);
+
+    final shelfBowl = tester.getCenter(
+      find.byKey(const ValueKey('shelf-bowl-overlay')),
+    );
+    final boardDrop = Offset(
+      dropArea.left + dropArea.width * 0.5,
+      dropArea.top + dropArea.height * 0.65,
+    );
+    await tester.dragFrom(shelfBowl, boardDrop - shelfBowl);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('board-bowl')), findsOneWidget);
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    final savedProgress = container.read(gameProvider).prepProgress;
+    expect(savedProgress.placedItems, contains('rice'));
+    expect(savedProgress.shelfBowlOnBoard, isTrue);
+    expect(container.read(gameProvider).cutEggplantsCount, 3);
+
+    await tester.tap(find.byKey(const ValueKey('open-prep')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('counter-placed-rice')), findsOneWidget);
+    expect(find.byKey(const ValueKey('board-bowl')), findsOneWidget);
+    expect(find.byKey(const ValueKey('shelf-bowl-overlay')), findsNothing);
+  });
+
+  testWidgets('prep blocks progression until all three eggplants are cut', (
+    WidgetTester tester,
+  ) async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    container.read(gameProvider.notifier).addIngredient('rice');
+    tester.view.physicalSize = const Size(672, 1496);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: PrepScreen()),
+      ),
+    );
+    await tester.pump();
+
+    final basketRice = tester.getCenter(
+      find.byKey(const ValueKey('basket-item-rice')),
+    );
+    final dropArea = tester.getRect(
+      find.byKey(const ValueKey('counter-drop-area')),
+    );
+    final dropPoint = Offset(
+      dropArea.left + dropArea.width * 0.1,
+      dropArea.top + dropArea.height * 0.65,
+    );
+    await tester.dragFrom(basketRice, dropPoint - basketRice);
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('counter-placed-rice')), findsNothing);
+    expect(
+      find.text('Cut all 3 eggplants before preparing the filling.'),
+      findsOneWidget,
+    );
+    expect(container.read(gameProvider).cutEggplantsCount, 0);
+  });
+
+  testWidgets('prep records three separate eggplant cuts before progression', (
+    WidgetTester tester,
+  ) async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    container.read(gameProvider.notifier).addIngredient('eggplant');
+    container.read(gameProvider.notifier).addIngredient('rice');
+    tester.view.physicalSize = const Size(672, 1496);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: PrepScreen()),
+      ),
+    );
+    await tester.pump();
+
+    final dropArea = tester.getRect(
+      find.byKey(const ValueKey('counter-drop-area')),
+    );
+    final bowlDrop = Offset(
+      dropArea.left + dropArea.width * 0.12,
+      dropArea.top + dropArea.height * 0.6,
+    );
+    final boardDrop = Offset(
+      dropArea.left + dropArea.width * 0.35,
+      dropArea.top + dropArea.height * 0.65,
+    );
+    final basketEggplant = tester.getCenter(
+      find.byKey(const ValueKey('basket-item-eggplant')),
+    );
+    await tester.dragFrom(basketEggplant, bowlDrop - basketEggplant);
+    await tester.pumpAndSettle();
+
+    for (var cut = 1; cut <= 3; cut++) {
+      var bowlCenter = tester.getCenter(
+        find.byKey(const ValueKey('eggplant-bowl')),
+      );
+      await tester.dragFrom(bowlCenter, boardDrop - bowlCenter);
+      await tester.pumpAndSettle();
+
+      final knife = tester.getCenter(find.byKey(const ValueKey('prep-knife')));
+      await tester.dragFrom(knife, boardDrop - knife);
+      await tester.pumpAndSettle();
+      expect(container.read(gameProvider).cutEggplantsCount, cut);
+
+      final cutEggplant = tester.getCenter(
+        find.byKey(const ValueKey('board-eggplant')),
+      );
+      bowlCenter = tester.getCenter(
+        find.byKey(const ValueKey('eggplant-bowl')),
+      );
+      await tester.dragFrom(cutEggplant, bowlCenter - cutEggplant);
+      await tester.pumpAndSettle();
+    }
+
+    final rice = tester.getCenter(
+      find.byKey(const ValueKey('basket-item-rice')),
+    );
+    final counterSlot = Offset(
+      dropArea.left + dropArea.width * 0.1,
+      dropArea.top + dropArea.height * 0.65,
+    );
+    await tester.dragFrom(rice, counterSlot - rice);
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('counter-placed-rice')), findsOneWidget);
+    expect(container.read(gameProvider).cutEggplantsCount, 3);
   });
 
   testWidgets('counter items use four separate side slots', (
@@ -188,6 +567,30 @@ void main() {
     );
     expect(find.byKey(const ValueKey('prep-knife')), findsNothing);
     expect(container.read(gameProvider).inventory, contains('eggplant'));
+
+    for (var cut = 1; cut <= 3; cut++) {
+      final bowlCenter = tester.getCenter(
+        find.byKey(const ValueKey('eggplant-bowl')),
+      );
+      await tester.dragFrom(bowlCenter, boardDrop - bowlCenter);
+      await tester.pumpAndSettle();
+
+      final knife = tester.getCenter(find.byKey(const ValueKey('prep-knife')));
+      await tester.dragFrom(knife, boardDrop - knife);
+      await tester.pumpAndSettle();
+      expect(container.read(gameProvider).cutEggplantsCount, cut);
+
+      final eggplant = tester.getCenter(
+        find.byKey(const ValueKey('board-eggplant')),
+      );
+      final eggplantBowl = tester.getCenter(
+        find.byKey(const ValueKey('eggplant-bowl')),
+      );
+      await tester.dragFrom(eggplant, eggplantBowl - eggplant);
+      await tester.pumpAndSettle();
+    }
+
+    expect(container.read(gameProvider).cutEggplantsCount, 3);
 
     final riceStart = tester.getCenter(
       find.byKey(const ValueKey('basket-item-rice')),
@@ -336,71 +739,22 @@ void main() {
     await tester.pumpAndSettle();
 
     for (var trayCount = 1; trayCount <= 2; trayCount++) {
-      var bowlCenter = tester.getCenter(
-        find.byKey(const ValueKey('eggplant-bowl')),
-      );
-      await tester.dragFrom(bowlCenter, boardDrop - bowlCenter);
-      await tester.pumpAndSettle();
-      expect(
-        find.image(const AssetImage('assets/images/singleEggplant.png')),
-        findsNothing,
-      );
-      expect(
-        find.image(
-          AssetImage(
-            trayCount == 1
-                ? 'assets/images/2_eggplantBowl.png'
-                : 'assets/images/1_eggplantBowl.png',
-          ),
-        ),
-        findsOneWidget,
-      );
-
-      final knifeStart = tester.getCenter(
-        find.byKey(const ValueKey('prep-knife')),
-      );
-      await tester.dragFrom(knifeStart, boardDrop - knifeStart);
-      await tester.pumpAndSettle();
-      expect(
-        find.image(const AssetImage('assets/images/halfed_eggplant.png.png')),
-        findsOneWidget,
-      );
-
-      final cutEggplantCenter = tester.getCenter(
-        find.byKey(const ValueKey('board-eggplant')),
-      );
-      final eggplantBowlCenter = tester.getCenter(
-        find.byKey(const ValueKey('eggplant-bowl')),
-      );
-      await tester.dragFrom(
-        cutEggplantCenter,
-        eggplantBowlCenter - cutEggplantCenter,
-      );
-      await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('board-eggplant')), findsNothing);
-      expect(
-        find.image(const AssetImage('assets/images/cuttedEggplantBowl.png')),
-        findsOneWidget,
-      );
-
-      bowlCenter = tester.getCenter(
+      final bowlCenter = tester.getCenter(
         find.byKey(const ValueKey('eggplant-bowl')),
       );
       await tester.dragFrom(bowlCenter, boardDrop - bowlCenter);
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('board-eggplant')), findsOneWidget);
       expect(
+        find.image(const AssetImage('assets/images/single_eggplant.png')),
+        findsNothing,
+      );
+      expect(
         find.image(const AssetImage('assets/images/singleEggplant.png')),
         findsOneWidget,
       );
       expect(
-        find.image(
-          AssetImage(
-            trayCount == 1
-                ? 'assets/images/2_eggplantBowl.png'
-                : 'assets/images/1_eggplantBowl.png',
-          ),
-        ),
+        find.image(const AssetImage('assets/images/cuttedEggplantBowl.png')),
         findsOneWidget,
       );
 
@@ -544,6 +898,17 @@ void main() {
       findsNothing,
     );
 
+    await tester.tap(find.byKey(const ValueKey('kitchen-hotspot-prep')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('counter-placed-rice')), findsOneWidget);
+    expect(
+      find.image(const AssetImage('assets/images/tomatosauceAddedTray.png')),
+      findsOneWidget,
+    );
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('kitchen-sauced-tray')), findsOneWidget);
+
     final kitchenTrayDrag = tester.widget<Draggable<String>>(
       find.descendant(
         of: find.byKey(const ValueKey('kitchen-sauced-tray')),
@@ -622,6 +987,15 @@ void main() {
       findsOneWidget,
     );
     expect(container.read(gameProvider).status, GameStatus.victory);
+
+    await tester.tap(find.text('TAMAM'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('cooked-tray-transfer')), findsNothing);
+    expect(find.byKey(const ValueKey('oven-top-drop-target')), findsNothing);
+    expect(find.text('Time to eat!'), findsNothing);
+    expect(find.byKey(const ValueKey('dinner-dish')), findsNothing);
+    expect(container.read(gameProvider).status, GameStatus.victory);
+    container.read(gameProvider.notifier).resetGame();
   });
 
   testWidgets('App launches to IntroScreen', (WidgetTester tester) async {

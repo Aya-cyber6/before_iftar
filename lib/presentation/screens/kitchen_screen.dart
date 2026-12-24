@@ -1,8 +1,11 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../audio/audio_manifest.dart';
+import '../../audio/audio_service.dart';
 import '../../logic/game_controller.dart';
 import '../widgets/timer_bar.dart';
 import '../widgets/leaderboard_dialog.dart';
@@ -10,6 +13,7 @@ import 'prep_screen.dart';
 import 'fridge_screen.dart';
 import 'pantry_screen.dart';
 import 'intro_screen.dart';
+import '../widgets/game_hint.dart';
 
 class KitchenScreen extends ConsumerStatefulWidget {
   const KitchenScreen({super.key});
@@ -29,6 +33,8 @@ class _KitchenScreenState extends ConsumerState<KitchenScreen>
   bool _isCooking = false;
   bool _hasStartedCooking = false;
   bool _ovenCooked = false;
+  bool _roundEndAudioPlayed = false;
+  bool _gameOverDialogShown = false;
 
   static const double _greenStopZoneStart = 0.46;
   static const double _greenStopZoneEnd = 0.53;
@@ -54,7 +60,22 @@ class _KitchenScreenState extends ConsumerState<KitchenScreen>
     }
 
     setState(() => _isCooking = false);
+    _playRoundEndAudio(won: false);
     _showGameOverDialog();
+  }
+
+  void _playSfx(AudioSfx sound) {
+    unawaited(ref.read(audioServiceProvider.notifier).playSfx(sound));
+  }
+
+  void _playRoundEndAudio({required bool won}) {
+    if (_roundEndAudioPlayed) return;
+    _roundEndAudioPlayed = true;
+    final audio = ref.read(audioServiceProvider.notifier);
+    unawaited(
+      audio.playSfxTwice(won ? AudioSfx.servingChime : AudioSfx.roundEnd),
+    );
+    unawaited(audio.playBgm(AudioBgm.roundSummary));
   }
 
   void _startOvenCooking() {
@@ -70,6 +91,7 @@ class _KitchenScreenState extends ConsumerState<KitchenScreen>
       _isCooking = true;
       _hasStartedCooking = true;
     });
+    _playSfx(AudioSfx.oilSizzle);
     _cookingProgressController.forward();
   }
 
@@ -125,7 +147,6 @@ class _KitchenScreenState extends ConsumerState<KitchenScreen>
     if (!_hasSaucedTray || _isCooking) {
       return;
     }
-
     setState(() => _isOvenOpen = !_isOvenOpen);
   }
 
@@ -147,7 +168,12 @@ class _KitchenScreenState extends ConsumerState<KitchenScreen>
         child: GestureDetector(
           key: ValueKey(key),
           behavior: HitTestBehavior.opaque,
-          onTap: enabled ? onPressed : null,
+          onTap: enabled
+              ? () {
+                  _playSfx(AudioSfx.uiClick);
+                  onPressed();
+                }
+              : null,
           child: Opacity(
             opacity: enabled ? 1 : 0.45,
             child: ClipOval(
@@ -318,6 +344,8 @@ class _KitchenScreenState extends ConsumerState<KitchenScreen>
   }
 
   void _showGameOverDialog() {
+    if (_gameOverDialogShown) return;
+    _gameOverDialogShown = true;
     showDialog(
       context: context,
       barrierDismissible: false,
@@ -399,9 +427,21 @@ class _KitchenScreenState extends ConsumerState<KitchenScreen>
     ref.listen<GameState>(gameProvider, (previous, next) {
       if (next.status == GameStatus.gameOver &&
           previous?.status != GameStatus.gameOver) {
+        _playRoundEndAudio(won: false);
         _showGameOverDialog();
+      } else if (next.status == GameStatus.victory &&
+          previous?.status != GameStatus.victory) {
+        _playRoundEndAudio(won: true);
+      }
+
+      if (previous != null &&
+          previous.secondsRemaining > next.secondsRemaining &&
+          next.secondsRemaining <= 10 &&
+          next.status == GameStatus.running) {
+        _playSfx(AudioSfx.countdownTick);
       }
     });
+    final isMuted = ref.watch(audioServiceProvider);
 
     return Scaffold(
       backgroundColor: Colors.black,
@@ -491,8 +531,14 @@ class _KitchenScreenState extends ConsumerState<KitchenScreen>
                   ),
                   child: Row(
                     children: [
-                      const TimerBar(),
-                      const Spacer(),
+                      const Flexible(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: TimerBar(),
+                        ),
+                      ),
+                      const SizedBox(width: 4),
                       IconButton(
                         tooltip: 'Skor Tablosu',
                         icon: const Icon(
@@ -501,13 +547,44 @@ class _KitchenScreenState extends ConsumerState<KitchenScreen>
                           size: 28,
                         ),
                         onPressed: () {
+                          _playSfx(AudioSfx.uiClick);
                           showDialog(
                             context: context,
                             builder: (_) => const LeaderboardDialog(),
                           );
                         },
                       ),
+                      IconButton(
+                        key: const ValueKey('audio-mute-toggle'),
+                        tooltip: isMuted ? 'Sesi aç' : 'Sesi kapat',
+                        icon: Icon(
+                          isMuted
+                              ? Icons.volume_off_rounded
+                              : Icons.volume_up_rounded,
+                          color: Colors.amber,
+                          size: 26,
+                        ),
+                        onPressed: () {
+                          _playSfx(AudioSfx.uiClick);
+                          unawaited(
+                            ref
+                                .read(audioServiceProvider.notifier)
+                                .toggleMute(),
+                          );
+                        },
+                      ),
                     ],
+                  ),
+                ),
+                const SizedBox(height: 6),
+                SizedBox(
+                  width: MediaQuery.sizeOf(context).width - 24,
+                  child: GameHint(
+                    message: _ovenCooked
+                        ? 'The meal is ready!'
+                        : _trayIsInOven
+                        ? 'Stop the timer in the green zone.'
+                        : 'Collect ingredients, then prepare the dish at the counter.',
                   ),
                 ),
 
@@ -539,7 +616,10 @@ class _KitchenScreenState extends ConsumerState<KitchenScreen>
       child: GestureDetector(
         key: key,
         behavior: HitTestBehavior.opaque,
-        onTap: onTap,
+        onTap: () {
+          _playSfx(AudioSfx.uiClick);
+          onTap();
+        },
         child: DecoratedBox(
           decoration: BoxDecoration(
             color: _showDebugHitboxes

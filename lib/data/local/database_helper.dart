@@ -1,11 +1,13 @@
 import 'dart:async';
+
 import 'package:path/path.dart';
 import 'package:sqflite/sqflite.dart';
+
 import '../models/recipe_model.dart';
 
 class DatabaseHelper {
-  static final DatabaseHelper instance = DatabaseHelper._init();// Singleton pattern: Ensures only one instance of DatabaseHelper exists
-                                                                // throughout the app's lifecycle, providing a single point of access to the database.
+  static final DatabaseHelper instance = DatabaseHelper._init(); // Singleton pattern: Ensures only one instance of DatabaseHelper exists
+  // throughout the app's lifecycle, providing a single point of access to the database.
   static Database? _database;
 
   DatabaseHelper._init();
@@ -22,8 +24,9 @@ class DatabaseHelper {
 
     return await openDatabase(
       path,
-      version: 1,
+      version: 2,
       onCreate: _createDB,
+      onUpgrade: _upgradeDB,
     );
   }
 
@@ -51,6 +54,8 @@ class DatabaseHelper {
       )
     ''');
 
+    await _createSettingsTable(db);
+
     // Seed default recipes into SQLite
     for (final recipe in sampleRecipes) {
       await db.insert('recipes', {
@@ -65,38 +70,79 @@ class DatabaseHelper {
     }
   }
 
+  Future<void> _upgradeDB(Database db, int oldVersion, int newVersion) async {
+    if (oldVersion < 2) {
+      await _createSettingsTable(db);
+    }
+  }
+
+  Future<void> _createSettingsTable(DatabaseExecutor db) async {
+    await db.execute('''
+      CREATE TABLE settings (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+      )
+    ''');
+    await db.insert('settings', {
+      'key': 'audio_muted',
+      'value': '0',
+    }, conflictAlgorithm: ConflictAlgorithm.ignore);
+  }
+
+  Future<bool> isAudioMuted() async {
+    final db = await instance.database;
+    final rows = await db.query(
+      'settings',
+      columns: ['value'],
+      where: 'key = ?',
+      whereArgs: ['audio_muted'],
+      limit: 1,
+    );
+    return rows.isNotEmpty && rows.first['value'] == '1';
+  }
+
+  Future<void> setAudioMuted(bool muted) async {
+    final db = await instance.database;
+    await db.insert('settings', {
+      'key': 'audio_muted',
+      'value': muted ? '1' : '0',
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
   // --- CRUD Operations ---
 
-Future<List<Recipe>> getAllRecipes() async {
-  final db = await instance.database;
+  Future<List<Recipe>> getAllRecipes() async {
+    final db = await instance.database;
 
-  // 1. Print the actual database file location on your physical Samsung device
-  print('\n================ [SQLITE PROOF] ================');
-  print('📂 DB FILE PATH: ${db.path}');
+    // 1. Print the actual database file location on your physical Samsung device
+    print('\n================ [SQLITE PROOF] ================');
+    print('📂 DB FILE PATH: ${db.path}');
 
-  // 2. Query the raw SQLite table
-  final maps = await db.query('recipes');
-  print('📊 TOTAL ROWS FETCHED: ${maps.length}');
+    // 2. Query the raw SQLite table
+    final maps = await db.query('recipes');
+    print('📊 TOTAL ROWS FETCHED: ${maps.length}');
 
-  // 3. Print every row fetched directly from SQLite
-  for (var i = 0; i < maps.length; i++) {
-    final row = maps[i];
-    print('   [$i] ID: ${row['id']} | Name: "${row['name']}" | Unlocked: ${row['isUnlocked']}');
+    // 3. Print every row fetched directly from SQLite
+    for (var i = 0; i < maps.length; i++) {
+      final row = maps[i];
+      print(
+        '   [$i] ID: ${row['id']} | Name: "${row['name']}" | Unlocked: ${row['isUnlocked']}',
+      );
+    }
+    print('================================================\n');
+
+    return maps.map((map) {
+      return Recipe(
+        id: map['id'] as String,
+        name: map['name'] as String,
+        description: map['description'] as String,
+        difficulty: map['difficulty'] as String,
+        cookingTimeSeconds: map['cookingTimeSeconds'] as int,
+        requiredIngredients: (map['requiredIngredients'] as String).split(','),
+        isUnlocked: (map['isUnlocked'] as int) == 1,
+      );
+    }).toList();
   }
-  print('================================================\n');
-
-  return maps.map((map) {
-    return Recipe(
-      id: map['id'] as String,
-      name: map['name'] as String,
-      description: map['description'] as String,
-      difficulty: map['difficulty'] as String,
-      cookingTimeSeconds: map['cookingTimeSeconds'] as int,
-      requiredIngredients: (map['requiredIngredients'] as String).split(','),
-      isUnlocked: (map['isUnlocked'] as int) == 1,
-    );
-  }).toList();
-}
 
   Future<int> saveGameRecord(String recipeId, int secondsLeft) async {
     final db = await instance.database;
@@ -115,7 +161,8 @@ Future<List<Recipe>> getAllRecipes() async {
       limit: 5,
     );
   }
-    // Add or verify inside DatabaseHelper class:
+
+  // Add or verify inside DatabaseHelper class:
   Future<List<Map<String, dynamic>>> getLeaderboard() async {
     final db = await instance.database;
     // Get top 10 fastest finishes (highest seconds remaining means fastest cook)

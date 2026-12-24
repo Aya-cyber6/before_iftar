@@ -4,6 +4,48 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 enum GameStatus { idle, running, victory, gameOver }
 
+class PrepProgress {
+  const PrepProgress({
+    this.placedItems = const {},
+    this.remainingEggplants = 0,
+    this.preparedEggplantsRemaining = 0,
+    this.stuffedEggplantsCount = 0,
+    this.meatBowlScoopCount = 0,
+    this.meatBowlSpoonStage = 0,
+    this.eggplantBowlSlot,
+    this.meatCounterSlot,
+    this.hasBoardEggplant = false,
+    this.isEggplantCut = false,
+    this.isPreparedEggplantOnBoard = false,
+    this.isEggplantStuffed = false,
+    this.shelfBowlOnBoard = false,
+    this.hasMeatInBowl = false,
+    this.meatBowlOnCounter = false,
+    this.hasPreparedEggplantBowl = false,
+    this.tomatoJarNearTray = false,
+    this.hasSauceOnTray = false,
+  });
+
+  final Map<String, int> placedItems;
+  final int remainingEggplants;
+  final int preparedEggplantsRemaining;
+  final int stuffedEggplantsCount;
+  final int meatBowlScoopCount;
+  final int meatBowlSpoonStage;
+  final int? eggplantBowlSlot;
+  final int? meatCounterSlot;
+  final bool hasBoardEggplant;
+  final bool isEggplantCut;
+  final bool isPreparedEggplantOnBoard;
+  final bool isEggplantStuffed;
+  final bool shelfBowlOnBoard;
+  final bool hasMeatInBowl;
+  final bool meatBowlOnCounter;
+  final bool hasPreparedEggplantBowl;
+  final bool tomatoJarNearTray;
+  final bool hasSauceOnTray;
+}
+
 class GameState {
   final int secondsRemaining;
   final GameStatus status;
@@ -12,6 +54,8 @@ class GameState {
   final bool isCored;
   final bool isFilled;
   final bool isCooked;
+  final int cutEggplantsCount;
+  final PrepProgress prepProgress;
 
   GameState({
     this.secondsRemaining = 180, // Default to 3 minutes (180 seconds)
@@ -21,6 +65,8 @@ class GameState {
     this.isCored = false,
     this.isFilled = false,
     this.isCooked = false,
+    this.cutEggplantsCount = 0,
+    this.prepProgress = const PrepProgress(),
   });
 
   bool get hasSelectedRecipe =>
@@ -36,6 +82,8 @@ class GameState {
     bool? isCored,
     bool? isFilled,
     bool? isCooked,
+    int? cutEggplantsCount,
+    PrepProgress? prepProgress,
   }) {
     return GameState(
       secondsRemaining: secondsRemaining ?? this.secondsRemaining,
@@ -45,6 +93,8 @@ class GameState {
       isCored: isCored ?? this.isCored,
       isFilled: isFilled ?? this.isFilled,
       isCooked: isCooked ?? this.isCooked,
+      cutEggplantsCount: cutEggplantsCount ?? this.cutEggplantsCount,
+      prepProgress: prepProgress ?? this.prepProgress,
     );
   }
 }
@@ -91,6 +141,16 @@ class GameNotifier extends StateNotifier<GameState> {
   }
 
   void completeCoring() => state = state.copyWith(isCored: true);
+  void recordEggplantCut() {
+    if (state.cutEggplantsCount < 3) {
+      state = state.copyWith(cutEggplantsCount: state.cutEggplantsCount + 1);
+    }
+  }
+
+  void savePrepProgress(PrepProgress prepProgress) {
+    state = state.copyWith(prepProgress: prepProgress);
+  }
+
   void completeFilling() => state = state.copyWith(isFilled: true);
   void completeCooking() {
     state = state.copyWith(isCooked: true, status: GameStatus.victory);

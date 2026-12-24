@@ -1,21 +1,39 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../audio/audio_manifest.dart';
+import '../../audio/audio_service.dart';
 import '../../logic/game_controller.dart';
 import 'kitchen_screen.dart';
 
-class IntroScreen extends ConsumerWidget {
+class IntroScreen extends ConsumerStatefulWidget {
   const IntroScreen({super.key});
 
+  @override
+  ConsumerState<IntroScreen> createState() => _IntroScreenState();
+}
+
+class _IntroScreenState extends ConsumerState<IntroScreen> {
+  @override
+  void initState() {
+    super.initState();
+    unawaited(ref.read(audioServiceProvider.notifier).playBgm(AudioBgm.menu));
+  }
+
   void _startGame(BuildContext context, WidgetRef ref) {
+    final audio = ref.read(audioServiceProvider.notifier);
+    unawaited(audio.playSfx(AudioSfx.uiClick));
     ref.read(gameProvider.notifier).startGame();
+    unawaited(audio.playBgm(AudioBgm.kitchenRound));
     Navigator.of(
       context,
     ).pushReplacement(MaterialPageRoute(builder: (_) => const KitchenScreen()));
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor:
           Colors.black, // Dark letterbox border if aspect ratio varies

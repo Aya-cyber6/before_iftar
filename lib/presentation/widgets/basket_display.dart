@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../logic/game_controller.dart';
+import 'swipe_back_layer.dart';
 
 class BasketDisplay extends ConsumerWidget {
   const BasketDisplay({
@@ -83,17 +84,9 @@ class BasketDisplay extends ConsumerWidget {
                           padding: EdgeInsets.symmetric(
                             horizontal: width * 0.005,
                           ),
-                          child: GestureDetector(
-                            key: ValueKey('basket-item-$item'),
-                            behavior: HitTestBehavior.opaque,
-                            onTap: () => ref
-                                .read(gameProvider.notifier)
-                                .removeIngredient(item),
-                            child: _buildDraggableItem(
-                              item,
-                              itemSize *
-                                  (_largerItems.contains(item) ? 1.5 : 1),
-                            ),
+                          child: _buildDraggableItem(
+                            item,
+                            itemSize * (_largerItems.contains(item) ? 1.5 : 1),
                           ),
                         ),
                       )
@@ -110,12 +103,16 @@ class BasketDisplay extends ConsumerWidget {
   Widget _buildDraggableItem(String item, double size) {
     final child = _buildItem(item, size);
     if (!enableItemDragging) {
-      return child;
+      return KeyedSubtree(key: ValueKey('basket-item-$item'), child: child);
     }
 
     return Draggable<String>(
+      key: ValueKey('basket-item-$item'),
       data: item,
+      affinity: Axis.vertical,
       dragAnchorStrategy: pointerDragAnchorStrategy,
+      onDragStarted: SwipeBackLayer.dragStarted,
+      onDragEnd: (_) => SwipeBackLayer.dragEnded(),
       feedback: Material(
         color: Colors.transparent,
         child: Transform.translate(

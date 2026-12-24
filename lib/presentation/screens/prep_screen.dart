@@ -3,21 +3,30 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sensors_plus/sensors_plus.dart';
 
+import '../../audio/audio_manifest.dart';
+import '../../audio/audio_service.dart';
+import '../../logic/game_controller.dart';
 import '../widgets/basket_display.dart';
+import '../widgets/game_hint.dart';
+import '../widgets/swipe_back_layer.dart';
 
-class PrepScreen extends StatefulWidget {
+class PrepScreen extends ConsumerStatefulWidget {
   const PrepScreen({super.key});
 
   @override
-  State<PrepScreen> createState() => _PrepScreenState();
+  ConsumerState<PrepScreen> createState() => _PrepScreenState();
 }
 
-class _PrepScreenState extends State<PrepScreen> with TickerProviderStateMixin {
+class _PrepScreenState extends ConsumerState<PrepScreen>
+    with TickerProviderStateMixin {
   final GlobalKey _counterCanvasKey = GlobalKey();
   final Map<String, int> _placedItems = {};
   Timer? _shelfBowlResetTimer;
+  Timer? _cutGateFeedbackTimer;
+  bool _cutGateFeedbackVisible = false;
   late final AnimationController _meatBowlAttentionController;
   late final AnimationController _eggplantBowlTwitchController;
   late final AnimationController _metalSpoonTwitchController;
@@ -54,6 +63,7 @@ class _PrepScreenState extends State<PrepScreen> with TickerProviderStateMixin {
   static const Rect _metalSpoonSourceRect = Rect.fromLTRB(186, 308, 244, 520);
   static const int _counterSlotCount = 4;
   static const double _counterItemScale = 1.7;
+  static const double _shelfBowlSizeScale = 1.4;
   static const double _eggplantBowlScale = 2;
   static const double _fullMeatBowlScale = 1.4;
   static const double _knifeScale = 6;
@@ -76,6 +86,26 @@ class _PrepScreenState extends State<PrepScreen> with TickerProviderStateMixin {
   @override
   void initState() {
     super.initState();
+    final progress = ref.read(gameProvider).prepProgress;
+    _placedItems.addAll(progress.placedItems);
+    _remainingEggplants = progress.remainingEggplants;
+    _preparedEggplantsRemaining = progress.preparedEggplantsRemaining;
+    _stuffedEggplantsCount = progress.stuffedEggplantsCount;
+    _meatBowlScoopCount = progress.meatBowlScoopCount;
+    _meatBowlSpoonStage = progress.meatBowlSpoonStage;
+    _eggplantBowlSlot = progress.eggplantBowlSlot;
+    _meatCounterSlot = progress.meatCounterSlot;
+    _hasBoardEggplant = progress.hasBoardEggplant;
+    _isEggplantCut = progress.isEggplantCut;
+    _isPreparedEggplantOnBoard = progress.isPreparedEggplantOnBoard;
+    _isEggplantStuffed = progress.isEggplantStuffed;
+    _shelfBowlOnBoard = progress.shelfBowlOnBoard;
+    _hasMeatInBowl = progress.hasMeatInBowl;
+    _meatBowlOnCounter = progress.meatBowlOnCounter;
+    _hasPreparedEggplantBowl = progress.hasPreparedEggplantBowl;
+    _tomatoJarNearTray = progress.tomatoJarNearTray;
+    _hasSauceOnTray = progress.hasSauceOnTray;
+
     _meatBowlAttentionController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 500),
@@ -96,11 +126,44 @@ class _PrepScreenState extends State<PrepScreen> with TickerProviderStateMixin {
       vsync: this,
       duration: const Duration(milliseconds: 650),
     );
+    if (_tomatoJarNearTray && !_hasSauceOnTray) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _startSauceTiltListener();
+      });
+    }
+  }
+
+  void _savePrepProgress() {
+    ref
+        .read(gameProvider.notifier)
+        .savePrepProgress(
+          PrepProgress(
+            placedItems: Map.unmodifiable(_placedItems),
+            remainingEggplants: _remainingEggplants,
+            preparedEggplantsRemaining: _preparedEggplantsRemaining,
+            stuffedEggplantsCount: _stuffedEggplantsCount,
+            meatBowlScoopCount: _meatBowlScoopCount,
+            meatBowlSpoonStage: _meatBowlSpoonStage,
+            eggplantBowlSlot: _eggplantBowlSlot,
+            meatCounterSlot: _meatCounterSlot,
+            hasBoardEggplant: _hasBoardEggplant,
+            isEggplantCut: _isEggplantCut,
+            isPreparedEggplantOnBoard: _isPreparedEggplantOnBoard,
+            isEggplantStuffed: _isEggplantStuffed,
+            shelfBowlOnBoard: _shelfBowlOnBoard,
+            hasMeatInBowl: _hasMeatInBowl,
+            meatBowlOnCounter: _meatBowlOnCounter,
+            hasPreparedEggplantBowl: _hasPreparedEggplantBowl,
+            tomatoJarNearTray: _tomatoJarNearTray,
+            hasSauceOnTray: _hasSauceOnTray,
+          ),
+        );
   }
 
   @override
   void dispose() {
     _shelfBowlResetTimer?.cancel();
+    _cutGateFeedbackTimer?.cancel();
     _sauceTiltSubscription?.cancel();
     _meatBowlAttentionController.dispose();
     _eggplantBowlTwitchController.dispose();
@@ -129,6 +192,7 @@ class _PrepScreenState extends State<PrepScreen> with TickerProviderStateMixin {
       final dz = event.z - baseline.z;
       final tiltChange = math.sqrt(dx * dx + dy * dy + dz * dz);
       if (tiltChange >= _sauceTiltThreshold) {
+        _playSfx(AudioSfx.tiltWarning);
         _pourSauce();
       }
     });
@@ -152,8 +216,13 @@ class _PrepScreenState extends State<PrepScreen> with TickerProviderStateMixin {
           _isPouringSauce = false;
           _placedItems.remove('tomato_paste');
         });
+        _playSfx(AudioSfx.oilSizzle);
       }),
     );
+  }
+
+  void _playSfx(AudioSfx sound) {
+    unawaited(ref.read(audioServiceProvider.notifier).playSfx(sound));
   }
 
   void _animateShelfBowl() {
@@ -199,6 +268,7 @@ class _PrepScreenState extends State<PrepScreen> with TickerProviderStateMixin {
                 }
 
                 HapticFeedback.lightImpact();
+                _playSfx(AudioSfx.ingredientPlace);
                 setState(() {
                   _stuffedEggplantsCount++;
                   _hasBoardEggplant = false;
@@ -244,6 +314,7 @@ class _PrepScreenState extends State<PrepScreen> with TickerProviderStateMixin {
                       return;
                     }
                     HapticFeedback.lightImpact();
+                    _playSfx(AudioSfx.ingredientPlace);
                     _tomatoJarTwitchController
                       ..stop()
                       ..value = 0;
@@ -327,38 +398,110 @@ class _PrepScreenState extends State<PrepScreen> with TickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) {
-    return PopScope<bool>(
-      canPop: false,
-      onPopInvokedWithResult: (didPop, result) {
-        if (!didPop) {
-          Navigator.of(context).pop(_hasSauceOnTray);
-        }
-      },
-      child: Scaffold(
-        backgroundColor: const Color(0xFFF6F8F5),
-        body: SafeArea(child: _buildCounterDropArea()),
-        bottomNavigationBar: SafeArea(
-          top: false,
-          child: SizedBox(
-            height: 125,
-            width: double.infinity,
-            child: _meatBowlOnCounter
-                ? _buildOvenTray()
-                : LayoutBuilder(
-                    builder: (context, constraints) => BasketDisplay(
-                      width: constraints.maxWidth,
-                      height: 125,
-                      enableItemDragging: true,
-                      hiddenItems: {
-                        ..._placedItems.keys,
-                        if (_eggplantBowlSlot != null) _basketEggplant,
-                      },
+    final cutCount = ref.watch(gameProvider).cutEggplantsCount;
+    return SwipeBackLayer(
+      child: PopScope<bool>(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, result) {
+          if (!didPop) {
+            _savePrepProgress();
+            Navigator.of(context).pop(_hasSauceOnTray);
+          }
+        },
+        child: Scaffold(
+          backgroundColor: const Color(0xFFF6F8F5),
+          body: SafeArea(
+            child: Stack(
+              children: [
+                Positioned.fill(child: _buildCounterDropArea()),
+                Positioned(
+                  top: 8,
+                  left: 12,
+                  right: 12,
+                  child: GameHint(message: _prepHint(cutCount)),
+                ),
+                if (_cutGateFeedbackVisible)
+                  const Positioned(
+                    top: 62,
+                    left: 12,
+                    right: 12,
+                    child: IgnorePointer(
+                      child: Text(
+                        'Cut all 3 eggplants before preparing the filling.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: Color(0xFF4E342E),
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
                     ),
                   ),
+              ],
+            ),
+          ),
+          bottomNavigationBar: SafeArea(
+            top: false,
+            child: SizedBox(
+              height: 125,
+              width: double.infinity,
+              child: _meatBowlOnCounter
+                  ? _buildOvenTray()
+                  : LayoutBuilder(
+                      builder: (context, constraints) => BasketDisplay(
+                        width: constraints.maxWidth,
+                        height: 125,
+                        enableItemDragging: true,
+                        hiddenItems: {
+                          ..._placedItems.keys,
+                          if (_eggplantBowlSlot != null) _basketEggplant,
+                        },
+                      ),
+                    ),
+            ),
           ),
         ),
       ),
     );
+  }
+
+  String _prepHint(int cutCount) {
+    if (cutCount < 3) {
+      return 'Cut all 3 eggplants first ($cutCount/3). Drag each cut one back to the bowl.';
+    }
+    if (!_shelfBowlOnBoard) {
+      return 'Drag the wooden bowl onto the cutting board.';
+    }
+    if (!_hasMeatInBowl) {
+      return 'Pick up the bowl to add the minced meat.';
+    }
+    if (!_meatBowlOnCounter) {
+      return 'Move the filled bowl to the counter.';
+    }
+    if (_isEggplantStuffed) {
+      return 'Drag the stuffed eggplant onto the tray.';
+    }
+    if (_isEggplantCut && !_isPreparedEggplantOnBoard) {
+      return 'Return the cut eggplant to its bowl.';
+    }
+    if (_hasBoardEggplant && !_isEggplantStuffed) {
+      return 'Grab the spoon and fill the eggplant.';
+    }
+    if (_preparedEggplantsRemaining > 0) {
+      return 'Grab a prepared eggplant from its bowl.';
+    }
+    if (_stuffedEggplantsCount == _eggplantsToStuff) {
+      return 'Drag the tomato jar beside the tray, then tilt your device.';
+    }
+    return 'Drag an eggplant from its bowl onto the board.';
+  }
+
+  void _showCutGateFeedback() {
+    if (_cutGateFeedbackVisible) return;
+    setState(() => _cutGateFeedbackVisible = true);
+    _cutGateFeedbackTimer?.cancel();
+    _cutGateFeedbackTimer = Timer(const Duration(seconds: 2), () {
+      if (mounted) setState(() => _cutGateFeedbackVisible = false);
+    });
   }
 
   Widget _buildCounterDropArea() {
@@ -448,6 +591,16 @@ class _PrepScreenState extends State<PrepScreen> with TickerProviderStateMixin {
 
   bool _canAcceptCounterDrop(DragTargetDetails<String> details) {
     final item = details.data;
+    if (ref.read(gameProvider).cutEggplantsCount < 3 &&
+        !{
+          _basketEggplant,
+          _bowlEggplant,
+          _prepKnife,
+          _cutEggplant,
+        }.contains(item)) {
+      _showCutGateFeedback();
+      return false;
+    }
     final box = _counterCanvasBox;
     if (box == null) {
       return false;
@@ -460,9 +613,12 @@ class _PrepScreenState extends State<PrepScreen> with TickerProviderStateMixin {
       return _hasMeatInBowl && !_meatBowlOnCounter && _meatCounterSlot != null;
     }
     if (item == _preparedEggplant) {
-      return _meatBowlOnCounter &&
+      return ref.read(gameProvider).cutEggplantsCount >= 3 &&
+          _remainingEggplants == 0 &&
+          _meatBowlOnCounter &&
           _preparedEggplantsRemaining > 0 &&
-          !_hasBoardEggplant;
+          !_hasBoardEggplant &&
+          _stuffedEggplantsCount < _eggplantsToStuff;
     }
     if (item == _metalSpoon) {
       return _meatBowlOnCounter &&
@@ -483,9 +639,7 @@ class _PrepScreenState extends State<PrepScreen> with TickerProviderStateMixin {
       return _eggplantBowlSlot != null &&
           _hasBoardEggplant &&
           _isEggplantCut &&
-          !_isPreparedEggplantOnBoard &&
-          _stuffedEggplantsCount + _preparedEggplantsRemaining <
-              _eggplantsToStuff;
+          !_isPreparedEggplantOnBoard;
     }
     if (item == _basketEggplant) {
       return _eggplantBowlSlot == null &&
@@ -498,9 +652,7 @@ class _PrepScreenState extends State<PrepScreen> with TickerProviderStateMixin {
     if (item == _bowlEggplant) {
       return _eggplantBowlSlot != null &&
           _remainingEggplants > 0 &&
-          !_hasBoardEggplant &&
-          _stuffedEggplantsCount + _preparedEggplantsRemaining <
-              _eggplantsToStuff;
+          !_hasBoardEggplant;
     }
     if (item == _prepKnife) {
       return _hasBoardEggplant && !_isEggplantCut;
@@ -535,6 +687,7 @@ class _PrepScreenState extends State<PrepScreen> with TickerProviderStateMixin {
       }
 
       HapticFeedback.lightImpact();
+      _playSfx(AudioSfx.ingredientPlace);
       setState(() {
         _eggplantBowlSlot = slotIndex;
         _remainingEggplants = _initialEggplantCount;
@@ -547,6 +700,7 @@ class _PrepScreenState extends State<PrepScreen> with TickerProviderStateMixin {
         _placedItems.containsKey(_mincedMeat) &&
         boardRect.contains(localOffset)) {
       HapticFeedback.lightImpact();
+      _playSfx(AudioSfx.ingredientPlace);
       setState(() {
         _meatCounterSlot = _placedItems.remove(_mincedMeat);
         _hasMeatInBowl = true;
@@ -567,6 +721,7 @@ class _PrepScreenState extends State<PrepScreen> with TickerProviderStateMixin {
       _meatBowlAttentionController
         ..stop()
         ..value = 0;
+      _playSfx(AudioSfx.ingredientPlace);
       setState(() => _meatBowlOnCounter = true);
       _eggplantBowlTwitchController.forward(from: 0);
       return;
@@ -578,6 +733,7 @@ class _PrepScreenState extends State<PrepScreen> with TickerProviderStateMixin {
       }
 
       HapticFeedback.lightImpact();
+      _playSfx(AudioSfx.ingredientPlace);
       setState(() {
         _preparedEggplantsRemaining--;
         _hasPreparedEggplantBowl = _preparedEggplantsRemaining > 0;
@@ -601,6 +757,7 @@ class _PrepScreenState extends State<PrepScreen> with TickerProviderStateMixin {
       }
 
       HapticFeedback.lightImpact();
+      _playSfx(AudioSfx.ingredientPlace);
       _metalSpoonTwitchController.stop();
       setState(() => _meatBowlSpoonStage = 1);
       return;
@@ -612,6 +769,7 @@ class _PrepScreenState extends State<PrepScreen> with TickerProviderStateMixin {
       }
 
       HapticFeedback.mediumImpact();
+      _playSfx(AudioSfx.ingredientPlace);
       setState(() {
         _meatBowlSpoonStage = 1;
         _meatBowlScoopCount++;
@@ -630,6 +788,7 @@ class _PrepScreenState extends State<PrepScreen> with TickerProviderStateMixin {
       }
 
       HapticFeedback.lightImpact();
+      _playSfx(AudioSfx.ingredientPlace);
       setState(() {
         _preparedEggplantsRemaining++;
         _hasBoardEggplant = false;
@@ -646,6 +805,7 @@ class _PrepScreenState extends State<PrepScreen> with TickerProviderStateMixin {
       }
 
       HapticFeedback.lightImpact();
+      _playSfx(AudioSfx.ingredientPlace);
       setState(() {
         _remainingEggplants--;
         _hasBoardEggplant = true;
@@ -662,6 +822,8 @@ class _PrepScreenState extends State<PrepScreen> with TickerProviderStateMixin {
       }
 
       HapticFeedback.mediumImpact();
+      _playSfx(AudioSfx.knifeChop);
+      ref.read(gameProvider.notifier).recordEggplantCut();
       setState(() => _isEggplantCut = true);
       return;
     }
@@ -672,6 +834,7 @@ class _PrepScreenState extends State<PrepScreen> with TickerProviderStateMixin {
       }
 
       HapticFeedback.lightImpact();
+      _playSfx(AudioSfx.ingredientPlace);
       _shelfBowlResetTimer?.cancel();
       setState(() {
         _shelfBowlOnBoard = true;
@@ -691,6 +854,7 @@ class _PrepScreenState extends State<PrepScreen> with TickerProviderStateMixin {
     }
 
     HapticFeedback.lightImpact();
+    _playSfx(AudioSfx.ingredientPlace);
     setState(() {
       _placedItems[details.data] = availableSlotIndex;
     });
@@ -835,6 +999,8 @@ class _PrepScreenState extends State<PrepScreen> with TickerProviderStateMixin {
         key: const ValueKey('tomato-jar-for-tray'),
         data: _tomatoJarForTray,
         dragAnchorStrategy: pointerDragAnchorStrategy,
+        onDragStarted: SwipeBackLayer.dragStarted,
+        onDragEnd: (_) => SwipeBackLayer.dragEnded(),
         feedback: Material(
           color: Colors.transparent,
           child: SizedBox(
@@ -871,11 +1037,16 @@ class _PrepScreenState extends State<PrepScreen> with TickerProviderStateMixin {
     if (item == 'rice' || item == 'minced_meat') {
       return GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: _animateShelfBowl,
+        onTap: () {
+          _playSfx(AudioSfx.uiClick);
+          _animateShelfBowl();
+        },
         child: item == _mincedMeat && _shelfBowlOnBoard && !_hasMeatInBowl
             ? Draggable<String>(
                 data: _mincedMeat,
                 dragAnchorStrategy: pointerDragAnchorStrategy,
+                onDragStarted: SwipeBackLayer.dragStarted,
+                onDragEnd: (_) => SwipeBackLayer.dragEnded(),
                 feedback: Material(
                   color: Colors.transparent,
                   child: SizedBox(
@@ -924,6 +1095,8 @@ class _PrepScreenState extends State<PrepScreen> with TickerProviderStateMixin {
         child: Draggable<String>(
           data: _metalSpoon,
           dragAnchorStrategy: pointerDragAnchorStrategy,
+          onDragStarted: SwipeBackLayer.dragStarted,
+          onDragEnd: (_) => SwipeBackLayer.dragEnded(),
           feedback: Material(
             color: Colors.transparent,
             child: Transform.translate(
@@ -966,7 +1139,12 @@ class _PrepScreenState extends State<PrepScreen> with TickerProviderStateMixin {
   }
 
   Widget _buildShelfBowlPulse(Size canvasSize) {
-    final region = _sceneRectOnCanvas(_shelfBowlSourceRect, canvasSize);
+    final sourceRegion = _sceneRectOnCanvas(_shelfBowlSourceRect, canvasSize);
+    final region = Rect.fromCenter(
+      center: sourceRegion.center,
+      width: sourceRegion.width * _shelfBowlSizeScale,
+      height: sourceRegion.height * _shelfBowlSizeScale,
+    );
 
     return Positioned.fromRect(
       key: const ValueKey('shelf-bowl-overlay'),
@@ -974,6 +1152,8 @@ class _PrepScreenState extends State<PrepScreen> with TickerProviderStateMixin {
       child: Draggable<String>(
         data: _shelfBowl,
         dragAnchorStrategy: pointerDragAnchorStrategy,
+        onDragStarted: SwipeBackLayer.dragStarted,
+        onDragEnd: (_) => SwipeBackLayer.dragEnded(),
         feedback: Material(
           color: Colors.transparent,
           child: Transform.translate(
@@ -1029,6 +1209,8 @@ class _PrepScreenState extends State<PrepScreen> with TickerProviderStateMixin {
             key: const ValueKey('board-full-meat-bowl'),
             data: _fullMeatBowl,
             dragAnchorStrategy: pointerDragAnchorStrategy,
+            onDragStarted: SwipeBackLayer.dragStarted,
+            onDragEnd: (_) => SwipeBackLayer.dragEnded(),
             feedback: Material(
               color: Colors.transparent,
               child: Transform.translate(
@@ -1083,6 +1265,8 @@ class _PrepScreenState extends State<PrepScreen> with TickerProviderStateMixin {
                 key: const ValueKey('filled-meat-spoon'),
                 data: _filledMeatSpoon,
                 dragAnchorStrategy: pointerDragAnchorStrategy,
+                onDragStarted: SwipeBackLayer.dragStarted,
+                onDragEnd: (_) => SwipeBackLayer.dragEnded(),
                 feedback: Material(
                   color: Colors.transparent,
                   child: Transform.translate(
@@ -1150,14 +1334,15 @@ class _PrepScreenState extends State<PrepScreen> with TickerProviderStateMixin {
   }
 
   Widget _buildEggplantBowl(Rect rect) {
-    final asset = _hasPreparedEggplantBowl && _preparedEggplantsRemaining > 0
+    final asset = _remainingEggplants > 0
+        ? switch (_remainingEggplants) {
+            3 => 'assets/images/eggplant.png',
+            2 => 'assets/images/2_eggplantBowl.png',
+            1 => 'assets/images/1_eggplantBowl.png',
+            _ => 'assets/images/0_eggplantBowl.png',
+          }
+        : _hasPreparedEggplantBowl && _preparedEggplantsRemaining > 0
         ? 'assets/images/cuttedEggplantBowl.png'
-        : _remainingEggplants == 3
-        ? 'assets/images/eggplant.png'
-        : _remainingEggplants == 2
-        ? 'assets/images/2_eggplantBowl.png'
-        : _remainingEggplants == 1
-        ? 'assets/images/1_eggplantBowl.png'
         : 'assets/images/0_eggplantBowl.png';
     Widget bowlImage() {
       final image = Transform.scale(
@@ -1188,12 +1373,15 @@ class _PrepScreenState extends State<PrepScreen> with TickerProviderStateMixin {
     }
 
     final hasPreparedEggplant =
-        _hasPreparedEggplantBowl && _preparedEggplantsRemaining > 0;
+        _hasPreparedEggplantBowl &&
+        _preparedEggplantsRemaining > 0 &&
+        _remainingEggplants == 0 &&
+        ref.read(gameProvider).cutEggplantsCount >= 3 &&
+        _stuffedEggplantsCount < _eggplantsToStuff;
     final canDragRawEggplant =
         _remainingEggplants > 0 &&
         !_hasBoardEggplant &&
-        _stuffedEggplantsCount + _preparedEggplantsRemaining <
-            _eggplantsToStuff;
+        _stuffedEggplantsCount < _eggplantsToStuff;
     final canDragEggplant = hasPreparedEggplant || canDragRawEggplant;
     final eggplantPayload = hasPreparedEggplant
         ? _preparedEggplant
@@ -1210,6 +1398,8 @@ class _PrepScreenState extends State<PrepScreen> with TickerProviderStateMixin {
           : Draggable<String>(
               data: eggplantPayload,
               dragAnchorStrategy: pointerDragAnchorStrategy,
+              onDragStarted: SwipeBackLayer.dragStarted,
+              onDragEnd: (_) => SwipeBackLayer.dragEnded(),
               feedback: Material(
                 color: Colors.transparent,
                 child: SizedBox(
@@ -1249,11 +1439,7 @@ class _PrepScreenState extends State<PrepScreen> with TickerProviderStateMixin {
 
     final eggplantImage = Image.asset(asset, fit: BoxFit.contain);
     final canDragStuffedEggplant = _isEggplantStuffed;
-    final canReturnCutEggplant =
-        _isEggplantCut &&
-        !_isPreparedEggplantOnBoard &&
-        _stuffedEggplantsCount + _preparedEggplantsRemaining <
-            _eggplantsToStuff;
+    final canReturnCutEggplant = _isEggplantCut && !_isPreparedEggplantOnBoard;
     return Positioned.fromRect(
       key: const ValueKey('board-eggplant'),
       rect: rect,
@@ -1261,6 +1447,8 @@ class _PrepScreenState extends State<PrepScreen> with TickerProviderStateMixin {
           ? Draggable<String>(
               data: canDragStuffedEggplant ? _stuffedEggplant : _cutEggplant,
               dragAnchorStrategy: pointerDragAnchorStrategy,
+              onDragStarted: SwipeBackLayer.dragStarted,
+              onDragEnd: (_) => SwipeBackLayer.dragEnded(),
               feedback: Material(
                 color: Colors.transparent,
                 child: Transform.translate(
@@ -1286,6 +1474,8 @@ class _PrepScreenState extends State<PrepScreen> with TickerProviderStateMixin {
       child: Draggable<String>(
         data: _prepKnife,
         dragAnchorStrategy: pointerDragAnchorStrategy,
+        onDragStarted: SwipeBackLayer.dragStarted,
+        onDragEnd: (_) => SwipeBackLayer.dragEnded(),
         feedback: Material(
           color: Colors.transparent,
           child: Transform.translate(
