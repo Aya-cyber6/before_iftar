@@ -32,7 +32,7 @@ Missing audio assets are logged and skipped so they do not prevent gameplay.
 - **SQLite (`sqflite`):** Recipe data, game records, and persisted audio mute preference.
 - **`sensors_plus`:** Accelerometer input for pouring sauce.
 - **`audioplayers`:** Background music and sound effects.
-- **Artwork:** Hand-drawn illustrations in `assets/images/`.
+- **Artwork:** Hand-drawn illustrations in `assets/images/`, with some assets temporarily AI-generated or AI-edited to meet the submission deadline; planned for full manual redraw replacement in a future release.
 
 ## Project Structure
 
@@ -94,6 +94,6 @@ flutter test
 - The recipe-book and standalone stove screens are currently detached from the active route.
 - SQLite includes `recipes`, `game_records`, and `settings` tables. Connecting active-round results to `saveGameRecord()` remains future work.
 
-## Author
+## Author & Asset Disclosure
 
-**Aya Khalifa** — Solo Developer (Design, Illustration, Architecture & Implementation)
+**Aya Khalifa** — Solo Developer (Design, Illustration, Architecture & Implementation). While the project's visual direction is hand-drawn, a subset of assets in `assets/images/` used AI generation or editing as a temporary deadline measure and is slated to be replaced with original hand-drawn artwork.
